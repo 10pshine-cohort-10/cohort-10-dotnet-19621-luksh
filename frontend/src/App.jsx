@@ -1,9 +1,11 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
+import DashboardPage from './pages/DashboardPage'
 import LoginPage from './pages/LoginPage'
-import SignupPage from './pages/SignupPage'
 import PlaceholderPage from './pages/PlaceholderPage'
+import SignupPage from './pages/SignupPage'
+import TaskListPage from './pages/TaskListPage'
 
 export default function App() {
   return (
@@ -13,8 +15,8 @@ export default function App() {
 
       <Route element={<ProtectedRoute />}>
         <Route element={<Layout />}>
-          <Route path="/dashboard" element={<PlaceholderPage title="Dashboard" />} />
-          <Route path="/tasks" element={<PlaceholderPage title="Task List" />} />
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/tasks" element={<TaskListPage />} />
           <Route path="/tasks/new" element={<PlaceholderPage title="New Task" />} />
           <Route path="/tasks/:id" element={<PlaceholderPage title="Task Detail" />} />
           <Route path="/profile" element={<PlaceholderPage title="User Profile" />} />

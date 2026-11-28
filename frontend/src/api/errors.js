@@ -1,13 +1,22 @@
 export function getErrorMessage(error, fallback = 'Something went wrong. Please try again.') {
-  if (!error.response) {
+  const response = error.response
+
+  // When the API is not running, the Vite dev proxy answers with an empty 500.
+  // A real API error always carries a JSON body.
+  const serverUnreachable =
+    !response ||
+    [502, 503, 504].includes(response.status) ||
+    (response.status === 500 && !response.data)
+
+  if (serverUnreachable) {
     return 'Cannot reach the server. Please check that the API is running.'
   }
 
-  if (error.response.status === 429) {
+  if (response.status === 429) {
     return 'Too many attempts. Please wait a minute and try again.'
   }
 
-  const data = error.response.data
+  const data = response.data
   if (data?.message) {
     return data.message
   }
@@ -17,6 +26,10 @@ export function getErrorMessage(error, fallback = 'Something went wrong. Please 
     if (firstError) {
       return firstError
     }
+  }
+
+  if (data?.detail) {
+    return data.detail
   }
 
   return fallback
