@@ -16,6 +16,10 @@ export function getErrorMessage(error, fallback = 'Something went wrong. Please 
     return 'Too many attempts. Please wait a minute and try again.'
   }
 
+  if (response.status === 404) {
+    return 'Not found. It may not exist, or you may not have access to it.'
+  }
+
   const data = response.data
   if (data?.message) {
     return data.message
