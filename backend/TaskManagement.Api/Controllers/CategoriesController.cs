@@ -35,7 +35,14 @@ public class CategoriesController : ControllerBase
     [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Create(CategoryRequest request)
     {
-        var category = new Category { Name = request.Name.Trim() };
+        var name = request.Name.Trim();
+
+        if (await _context.Categories.AnyAsync(c => c.Name == name))
+        {
+            return Conflict(new { message = "A category with this name already exists." });
+        }
+
+        var category = new Category { Name = name };
 
         _context.Categories.Add(category);
         await _context.SaveChangesAsync();
