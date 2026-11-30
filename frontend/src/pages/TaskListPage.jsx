@@ -126,7 +126,18 @@ export default function TaskListPage() {
       {tasks.error && <Alert severity="error">{tasks.error}</Alert>}
 
       {tasks.data && tasks.data.length === 0 && (
-        <Alert severity="info">No tasks found.</Alert>
+        <Alert
+          severity="info"
+          action={
+            !hasFilters && (
+              <Button color="inherit" size="small" onClick={() => navigate('/tasks/new')}>
+                Create task
+              </Button>
+            )
+          }
+        >
+          {hasFilters ? 'No tasks match the selected filters.' : 'You have no tasks yet.'}
+        </Alert>
       )}
 
       {tasks.data && tasks.data.length > 0 && (
