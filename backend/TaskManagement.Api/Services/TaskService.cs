@@ -13,6 +13,9 @@ public class TaskService : ITaskService
 
     public TaskService(AppDbContext context, ILogger<TaskService> logger)
     {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(logger);
+
         _context = context;
         _logger = logger;
     }
