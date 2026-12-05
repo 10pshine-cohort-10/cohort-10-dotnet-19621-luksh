@@ -41,4 +41,25 @@ public class InfrastructureTests
         Assert.Contains("An unexpected error occurred.", body);
         Assert.DoesNotContain("secret detail", body);
     }
+
+    [Fact]
+    public async Task GlobalExceptionHandler_KeepsStatusCodeOfBadHttpRequestException()
+    {
+        var handler = new GlobalExceptionHandler(NullLogger<GlobalExceptionHandler>.Instance);
+        var context = new DefaultHttpContext();
+        context.Response.Body = new MemoryStream();
+
+        var handled = await handler.TryHandleAsync(
+            context,
+            new BadHttpRequestException("Request body too large.", StatusCodes.Status413PayloadTooLarge),
+            CancellationToken.None);
+
+        Assert.True(handled);
+        Assert.Equal(StatusCodes.Status413PayloadTooLarge, context.Response.StatusCode);
+
+        context.Response.Body.Position = 0;
+        var body = await new StreamReader(context.Response.Body).ReadToEndAsync();
+        Assert.Contains("\"status\":413", body);
+        Assert.DoesNotContain("Request body too large.", body);
+    }
 }

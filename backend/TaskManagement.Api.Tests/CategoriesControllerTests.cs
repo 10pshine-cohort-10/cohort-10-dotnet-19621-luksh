@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using TaskManagement.Api.Controllers;
 using TaskManagement.Api.Dtos;
@@ -5,18 +6,26 @@ using Xunit;
 
 namespace TaskManagement.Api.Tests;
 
-public class CategoriesControllerTests
+public class CategoriesControllerTests : IDisposable
 {
+    private readonly TestDatabase _db = new();
+    private readonly CategoriesController _controller;
+
+    public CategoriesControllerTests()
+    {
+        _controller = new CategoriesController(_db.Context);
+    }
+
+    public void Dispose() => _db.Dispose();
+
     [Fact]
     public async Task Create_DuplicateName_ReturnsConflict()
     {
-        using var db = new TestDatabase();
-        var controller = new CategoriesController(db.Context);
+        var first = await _controller.Create(new CategoryRequest { Name = "Work" });
+        var second = await _controller.Create(new CategoryRequest { Name = " Work " });
 
-        var first = await controller.Create(new CategoryRequest { Name = "Work" });
-        var second = await controller.Create(new CategoryRequest { Name = " Work " });
-
-        Assert.IsType<ObjectResult>(first);
+        var created = Assert.IsType<ObjectResult>(first);
+        Assert.Equal(StatusCodes.Status201Created, created.StatusCode);
         Assert.IsType<ConflictObjectResult>(second);
     }
 }
