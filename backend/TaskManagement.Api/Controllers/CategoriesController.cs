@@ -1,3 +1,4 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -35,10 +36,25 @@ public class CategoriesController : ControllerBase
     [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Create(CategoryRequest request)
     {
-        var category = new Category { Name = request.Name.Trim() };
+        var name = request.Name.Trim();
+
+        if (await _context.Categories.AnyAsync(c => c.Name == name))
+        {
+            return Conflict(new { message = "A category with this name already exists." });
+        }
+
+        var category = new Category { Name = name };
 
         _context.Categories.Add(category);
-        await _context.SaveChangesAsync();
+
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
+        {
+            return Conflict(new { message = "A category with this name already exists." });
+        }
 
         return StatusCode(StatusCodes.Status201Created, new { category.Id, category.Name });
     }
