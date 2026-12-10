@@ -11,7 +11,7 @@ export default function ProfilePage() {
 
   const handleLogout = () => {
     logout()
-    navigate('/login', { replace: true })
+    void navigate('/login', { replace: true })
   }
 
   return (

@@ -9,7 +9,7 @@ export default function NewTaskPage() {
 
   const handleSubmit = async (payload) => {
     const created = await createTask(payload)
-    navigate(`/tasks/${created.id}`, { replace: true })
+    void navigate(`/tasks/${created.id}`, { replace: true })
   }
 
   return (

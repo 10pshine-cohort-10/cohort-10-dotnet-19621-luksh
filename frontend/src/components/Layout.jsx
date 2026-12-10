@@ -34,7 +34,7 @@ export default function Layout() {
   const handleLogout = () => {
     setDrawerOpen(false)
     logout()
-    navigate('/login', { replace: true })
+    void navigate('/login', { replace: true })
   }
 
   return (

@@ -12,7 +12,7 @@ export default function EditTaskPage() {
 
   const handleSubmit = async (payload) => {
     await updateTask(id, payload)
-    navigate(`/tasks/${id}`, { replace: true })
+    void navigate(`/tasks/${id}`, { replace: true })
   }
 
   return (

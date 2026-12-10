@@ -37,7 +37,7 @@ export default function SignupPage() {
     setSubmitting(true)
     try {
       await register(form.name.trim(), form.email.trim(), form.password)
-      navigate('/login', { replace: true, state: { registered: true } })
+      void navigate('/login', { replace: true, state: { registered: true } })
     } catch (err) {
       setError(getErrorMessage(err))
     } finally {

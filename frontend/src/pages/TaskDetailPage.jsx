@@ -62,7 +62,7 @@ export default function TaskDetailPage() {
     setBusy(true)
     try {
       await deleteTask(id)
-      navigate('/tasks', { replace: true })
+      void navigate('/tasks', { replace: true })
     } catch (err) {
       setConfirmOpen(false)
       setActionError(getErrorMessage(err))
