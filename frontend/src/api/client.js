@@ -1,4 +1,3 @@
-
 import axios from 'axios'
 
 export const TOKEN_KEY = 'token'
@@ -24,6 +23,11 @@ client.interceptors.request.use((config) => {
 client.interceptors.response.use(
   (response) => response,
   (error) => {
+    // Handle null or undefined rejection values safely.
+    if (error == null) {
+      return Promise.reject(error)
+    }
+
     const sentAuthorization = error.config?.headers?.Authorization
     const currentToken = tokenStorage.get()
 

@@ -1,6 +1,4 @@
-
 import { useRef, useState } from 'react'
-import axios from 'axios'
 import {
   Alert,
   Box,
@@ -37,26 +35,33 @@ export default function AdminUsersPage() {
   const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [notice, setNotice] = useState('')
-  const abortRef = useRef(null)
+  const [noticeSeverity, setNoticeSeverity] = useState('success')
+  const dialogOpenRef = useRef(false)
 
   const { data: users, error, loading } = useApi(getUsers, `users:${version}`)
 
   const openDialog = () => {
     setForm(EMPTY_FORM)
     setFormError('')
+    dialogOpenRef.current = true
     setDialogOpen(true)
   }
 
   const closeDialog = () => {
-    abortRef.current?.abort()
+    dialogOpenRef.current = false
     setDialogOpen(false)
+
+    if (submitting) {
+      setNoticeSeverity('info')
+      setNotice('User creation is still processing. The users list will refresh when the request finishes.')
+    }
   }
 
   const handleChange = (field) => (event) => {
     setForm((previous) => ({ ...previous, [field]: event.target.value }))
   }
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     setFormError('')
 
     if (!form.name.trim() || !form.email.trim()) {
@@ -69,35 +74,39 @@ export default function AdminUsersPage() {
       return
     }
 
-    const controller = new AbortController()
-    abortRef.current = controller
+    const payload = {
+      name: form.name.trim(),
+      email: form.email.trim(),
+      password: form.password,
+      role: form.role,
+    }
+
     setSubmitting(true)
 
-    createUser(
-      {
-        name: form.name.trim(),
-        email: form.email.trim(),
-        password: form.password,
-        role: form.role,
-      },
-      controller.signal,
-    )
-      .then(() => {
-        setDialogOpen(false)
-        setNotice(`User ${form.email.trim()} was created as ${form.role}.`)
-        setVersion((current) => current + 1)
-      })
-      .catch((err) => {
-        if (!axios.isCancel(err)) {
-          setFormError(getErrorMessage(err))
-        }
-      })
-      .finally(() => {
-        if (abortRef.current === controller) {
-          abortRef.current = null
-        }
-        setSubmitting(false)
-      })
+    try {
+      await createUser(payload)
+
+      dialogOpenRef.current = false
+      setDialogOpen(false)
+      setNoticeSeverity('success')
+      setNotice(`User ${payload.email} was created as ${payload.role}.`)
+      setVersion((current) => current + 1)
+    } catch (err) {
+      const message = getErrorMessage(err)
+
+      if (dialogOpenRef.current) {
+        setFormError(message)
+      } else {
+        setNoticeSeverity('error')
+        setNotice(`User creation could not be confirmed: ${message}`)
+      }
+
+      // Reconcile the list because the server may have saved the user
+      // even if the request ended with an error.
+      setVersion((current) => current + 1)
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -106,16 +115,17 @@ export default function AdminUsersPage() {
         <Typography variant="h5" component="h1">
           Users
         </Typography>
-        <Button variant="contained" onClick={openDialog}>
+        <Button variant="contained" onClick={openDialog} disabled={submitting}>
           Add user
         </Button>
       </Box>
 
       {notice && (
-        <Alert severity="success" onClose={() => setNotice('')} sx={{ mb: 2 }}>
+        <Alert severity={noticeSeverity} onClose={() => setNotice('')} sx={{ mb: 2 }}>
           {notice}
         </Alert>
       )}
+
       {loading && <CircularProgress />}
       {error && <Alert severity="error">{error}</Alert>}
 
@@ -154,8 +164,21 @@ export default function AdminUsersPage() {
         <DialogTitle>Add user</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '8px !important' }}>
           {formError && <Alert severity="error">{formError}</Alert>}
-          <TextField label="Name" value={form.name} onChange={handleChange('name')} required autoFocus />
-          <TextField label="Email" type="email" value={form.email} onChange={handleChange('email')} required />
+
+          <TextField
+            label="Name"
+            value={form.name}
+            onChange={handleChange('name')}
+            required
+            autoFocus
+          />
+          <TextField
+            label="Email"
+            type="email"
+            value={form.email}
+            onChange={handleChange('email')}
+            required
+          />
           <TextField
             label="Password"
             type="password"
@@ -172,6 +195,7 @@ export default function AdminUsersPage() {
             ))}
           </TextField>
         </DialogContent>
+
         <DialogActions>
           <Button onClick={closeDialog}>
             Cancel
