@@ -1,0 +1,76 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import client from './client'
+import {
+  getDashboard,
+  getTasks,
+  getTask,
+  createTask,
+  updateTask,
+  deleteTask,
+  getCategories,
+} from './tasks'
+
+vi.mock('./client', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn(),
+  },
+}))
+
+describe('Task API', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('gets dashboard data', async () => {
+    client.get.mockResolvedValue({ data: { total: 5 } })
+    await expect(getDashboard()).resolves.toEqual({ total: 5 })
+    expect(client.get).toHaveBeenCalledWith('/tasks/dashboard')
+  })
+
+  it('gets tasks without filters', async () => {
+    client.get.mockResolvedValue({ data: [] })
+    await getTasks()
+    expect(client.get).toHaveBeenCalledWith('/tasks', { params: {} })
+  })
+
+  it('gets tasks with filters', async () => {
+    client.get.mockResolvedValue({ data: [] })
+    await getTasks({ status: 'Pending', priority: 'High', categoryId: 2 })
+    expect(client.get).toHaveBeenCalledWith('/tasks', {
+      params: { status: 'Pending', priority: 'High', categoryId: 2 },
+    })
+  })
+
+  it('gets a task by id', async () => {
+    client.get.mockResolvedValue({ data: { id: 1 } })
+    await expect(getTask(1)).resolves.toEqual({ id: 1 })
+    expect(client.get).toHaveBeenCalledWith('/tasks/1')
+  })
+
+  it('creates a task', async () => {
+    client.post.mockResolvedValue({ data: { id: 1 } })
+    const payload = { title: 'Test task' }
+    await expect(createTask(payload)).resolves.toEqual({ id: 1 })
+    expect(client.post).toHaveBeenCalledWith('/tasks', payload)
+  })
+
+  it('updates a task', async () => {
+    client.put.mockResolvedValue({ data: { id: 1 } })
+    const payload = { title: 'Updated task' }
+    await updateTask(1, payload)
+    expect(client.put).toHaveBeenCalledWith('/tasks/1', payload)
+  })
+
+  it('deletes a task', async () => {
+    client.delete.mockResolvedValue({})
+    await deleteTask(1)
+    expect(client.delete).toHaveBeenCalledWith('/tasks/1')
+  })
+
+  it('gets categories', async () => {
+    client.get.mockResolvedValue({ data: [{ id: 1, name: 'Work' }] })
+    await expect(getCategories()).resolves.toEqual([{ id: 1, name: 'Work' }])
+    expect(client.get).toHaveBeenCalledWith('/categories')
+  })
+})

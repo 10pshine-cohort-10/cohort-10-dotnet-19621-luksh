@@ -1,0 +1,275 @@
+
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import TaskListPage from './TaskListPage'
+
+const mocks = vi.hoisted(() => ({
+  useApi: vi.fn(),
+  useAuth: vi.fn(),
+}))
+
+vi.mock('../api/useApi', () => ({
+  useApi: mocks.useApi,
+}))
+
+vi.mock('../auth/AuthContext', () => ({
+  useAuth: mocks.useAuth,
+}))
+
+function LocationDisplay() {
+  const location = useLocation()
+
+  return (
+    <div data-testid="current-location">
+      {location.pathname}
+      {location.search}
+    </div>
+  )
+}
+
+const sampleTasks = [
+  {
+    id: 1,
+    title: 'Complete project',
+    categoryName: 'Work',
+    priority: 'High',
+    status: 'Pending',
+    dueDate: '2026-12-15T00:00:00Z',
+    assignedToUserName: 'Ali',
+  },
+]
+
+const sampleCategories = [
+  { id: 1, name: 'Work' },
+  { id: 2, name: 'Personal' },
+]
+
+let tasksResult
+let categoriesResult
+
+function renderPage(initialEntry = '/tasks') {
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <Routes>
+        <Route path="*" element={<TaskListPage />} />
+      </Routes>
+      <LocationDisplay />
+    </MemoryRouter>,
+  )
+}
+
+describe('TaskListPage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+
+    tasksResult = {
+      data: sampleTasks,
+      loading: false,
+      error: null,
+    }
+
+    categoriesResult = {
+      data: sampleCategories,
+      loading: false,
+      error: null,
+    }
+
+    mocks.useAuth.mockReturnValue({ isAdmin: false })
+
+    mocks.useApi.mockImplementation((fetcher, key) => {
+      return key === 'categories' ? categoriesResult : tasksResult
+    })
+  })
+
+  it('renders the page title and New task button', () => {
+    renderPage()
+
+    expect(
+      screen.getByRole('heading', { name: 'Tasks' }),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.getByRole('button', { name: 'New task' }),
+    ).toBeInTheDocument()
+  })
+
+  it('renders the loading indicator', () => {
+    tasksResult = {
+      data: null,
+      loading: true,
+      error: null,
+    }
+
+    renderPage()
+
+    expect(screen.getByRole('progressbar')).toBeInTheDocument()
+  })
+
+  it('renders an error message', () => {
+    tasksResult = {
+      data: null,
+      loading: false,
+      error: 'Unable to load tasks',
+    }
+
+    renderPage()
+
+    expect(
+      screen.getByText('Unable to load tasks'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows the empty state when there are no tasks', () => {
+    tasksResult = {
+      data: [],
+      loading: false,
+      error: null,
+    }
+
+    renderPage()
+
+    expect(
+      screen.getByText('You have no tasks yet.'),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.getByRole('button', { name: 'Create task' }),
+    ).toBeInTheDocument()
+  })
+
+  it('navigates to the new task page from the empty state', async () => {
+    const user = userEvent.setup()
+
+    tasksResult = {
+      data: [],
+      loading: false,
+      error: null,
+    }
+
+    renderPage()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Create task' }),
+    )
+
+    expect(screen.getByTestId('current-location')).toHaveTextContent(
+      '/tasks/new',
+    )
+  })
+
+  it('shows a different empty message when filters are applied', () => {
+    tasksResult = {
+      data: [],
+      loading: false,
+      error: null,
+    }
+
+    renderPage('/tasks?status=Pending')
+
+    expect(
+      screen.getByText('No tasks match the selected filters.'),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.queryByRole('button', { name: 'Create task' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('renders task details for a regular user', () => {
+    renderPage()
+
+    expect(screen.getByText('Complete project')).toBeInTheDocument()
+    expect(screen.getByText('Work')).toBeInTheDocument()
+    expect(screen.queryByText('Ali')).not.toBeInTheDocument()
+
+    expect(
+      screen.getByRole('columnheader', { name: 'Title' }),
+    ).toBeInTheDocument()
+  })
+
+  it('shows the Assigned to column for an admin', () => {
+    mocks.useAuth.mockReturnValue({ isAdmin: true })
+
+    renderPage()
+
+    expect(
+      screen.getByRole('columnheader', { name: 'Assigned to' }),
+    ).toBeInTheDocument()
+
+    expect(screen.getByText('Ali')).toBeInTheDocument()
+  })
+
+  it('navigates to task details when a task title is clicked', async () => {
+    const user = userEvent.setup()
+
+    renderPage()
+
+    await user.click(screen.getByRole('link', { name: 'Complete project' }))
+
+    expect(screen.getByTestId('current-location')).toHaveTextContent(
+      '/tasks/1',
+    )
+  })
+
+  it('navigates to the new task page when New task is clicked', async () => {
+    const user = userEvent.setup()
+
+    renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'New task' }))
+
+    expect(screen.getByTestId('current-location')).toHaveTextContent(
+      '/tasks/new',
+    )
+  })
+
+  it('updates the status filter in the URL', async () => {
+    const user = userEvent.setup()
+
+    renderPage()
+
+    await user.click(screen.getByRole('combobox', { name: 'Status' }))
+    await user.click(screen.getByRole('option', { name: 'Pending' }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('current-location')).toHaveTextContent(
+        '/tasks?status=Pending',
+      )
+    })
+  })
+
+  it('clears all selected filters', async () => {
+    const user = userEvent.setup()
+
+    renderPage('/tasks?status=Pending&priority=High')
+
+    await user.click(
+      screen.getByRole('button', { name: 'Clear filters' }),
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('current-location')).toHaveTextContent(
+        '/tasks',
+      )
+    })
+
+    expect(
+      screen.queryByRole('button', { name: 'Clear filters' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('loads category options in the Category filter', async () => {
+    const user = userEvent.setup()
+
+    renderPage()
+
+    await user.click(screen.getByRole('combobox', { name: 'Category' }))
+
+    expect(screen.getByRole('option', { name: 'Work' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('option', { name: 'Personal' }),
+    ).toBeInTheDocument()
+  })
+})
