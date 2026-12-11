@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useMemo, useState } from 'react'
-import client, { tokenStorage } from '../api/client'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import client, { TOKEN_KEY, tokenStorage } from '../api/client'
 
 const USER_KEY = 'user'
 const AuthContext = createContext(null)
@@ -15,6 +15,18 @@ function readStoredUser() {
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(readStoredUser)
+
+  useEffect(() => {
+    // Keep this tab in sync when another tab logs in, logs out or switches user.
+    const handleStorage = (event) => {
+      if (event.key === null || event.key === TOKEN_KEY || event.key === USER_KEY) {
+        setUser(tokenStorage.get() ? readStoredUser() : null)
+      }
+    }
+
+    window.addEventListener('storage', handleStorage)
+    return () => window.removeEventListener('storage', handleStorage)
+  }, [])
 
   const login = useCallback(async (email, password) => {
     const { data } = await client.post('/auth/login', { email, password })

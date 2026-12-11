@@ -1,4 +1,6 @@
-import { useState } from 'react'
+
+import { useRef, useState } from 'react'
+import axios from 'axios'
 import {
   Alert,
   Box,
@@ -35,6 +37,7 @@ export default function AdminUsersPage() {
   const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [notice, setNotice] = useState('')
+  const abortRef = useRef(null)
 
   const { data: users, error, loading } = useApi(getUsers, `users:${version}`)
 
@@ -45,16 +48,15 @@ export default function AdminUsersPage() {
   }
 
   const closeDialog = () => {
-    if (!submitting) {
-      setDialogOpen(false)
-    }
+    abortRef.current?.abort()
+    setDialogOpen(false)
   }
 
   const handleChange = (field) => (event) => {
     setForm((previous) => ({ ...previous, [field]: event.target.value }))
   }
 
-  const handleSubmit = async () => {
+  const handleSubmit = () => {
     setFormError('')
 
     if (!form.name.trim() || !form.email.trim()) {
@@ -67,22 +69,35 @@ export default function AdminUsersPage() {
       return
     }
 
+    const controller = new AbortController()
+    abortRef.current = controller
     setSubmitting(true)
-    try {
-      await createUser({
+
+    createUser(
+      {
         name: form.name.trim(),
         email: form.email.trim(),
         password: form.password,
         role: form.role,
+      },
+      controller.signal,
+    )
+      .then(() => {
+        setDialogOpen(false)
+        setNotice(`User ${form.email.trim()} was created as ${form.role}.`)
+        setVersion((current) => current + 1)
       })
-      setDialogOpen(false)
-      setNotice(`User ${form.email.trim()} was created as ${form.role}.`)
-      setVersion((current) => current + 1)
-    } catch (err) {
-      setFormError(getErrorMessage(err))
-    } finally {
-      setSubmitting(false)
-    }
+      .catch((err) => {
+        if (!axios.isCancel(err)) {
+          setFormError(getErrorMessage(err))
+        }
+      })
+      .finally(() => {
+        if (abortRef.current === controller) {
+          abortRef.current = null
+        }
+        setSubmitting(false)
+      })
   }
 
   return (
@@ -158,7 +173,7 @@ export default function AdminUsersPage() {
           </TextField>
         </DialogContent>
         <DialogActions>
-          <Button onClick={closeDialog} disabled={submitting}>
+          <Button onClick={closeDialog}>
             Cancel
           </Button>
           <Button variant="contained" onClick={handleSubmit} disabled={submitting}>

@@ -6,7 +6,7 @@ import { getUsers } from '../api/users'
 import { useApi } from '../api/useApi'
 import { useAuth } from '../auth/AuthContext'
 import { PRIORITIES, STATUSES, STATUS_LABELS } from '../constants'
-import { dateInputToApi } from '../utils/format'
+import { dateInputToApi, existingDateToApi, toDateInput } from '../utils/format'
 
 const noUsers = () => Promise.resolve([])
 
@@ -33,11 +33,17 @@ export default function TaskForm({ initialValues, isEdit = false, submitLabel, o
       return
     }
 
+    const keepsOriginalDueDate =
+      Boolean(initialValues.dueDateTimestamp) &&
+      form.dueDate === toDateInput(initialValues.dueDateTimestamp)
+
     const payload = {
       title,
       description: form.description.trim() || null,
       priority: form.priority,
-      dueDate: dateInputToApi(form.dueDate),
+      dueDate: keepsOriginalDueDate
+        ? existingDateToApi(initialValues.dueDateTimestamp)
+        : dateInputToApi(form.dueDate),
       categoryId: form.categoryId ? Number(form.categoryId) : null,
     }
 
@@ -66,6 +72,19 @@ export default function TaskForm({ initialValues, isEdit = false, submitLabel, o
           {error}
         </Alert>
       )}
+
+      {categories.error && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          Could not load categories: {categories.error}
+        </Alert>
+      )}
+
+      {isAdmin && users.error && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          Could not load users: {users.error}
+        </Alert>
+      )}
+
       <Box component="form" onSubmit={handleSubmit} noValidate sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         <TextField
           label="Title"
@@ -106,7 +125,13 @@ export default function TaskForm({ initialValues, isEdit = false, submitLabel, o
           onChange={handleChange('dueDate')}
           slotProps={{ inputLabel: { shrink: true } }}
         />
-        <TextField select label="Category" value={form.categoryId} onChange={handleChange('categoryId')}>
+        <TextField
+          select
+          label="Category"
+          value={form.categoryId}
+          onChange={handleChange('categoryId')}
+          disabled={categories.loading}
+        >
           <MenuItem value="">None</MenuItem>
           {(categories.data ?? []).map((category) => (
             <MenuItem key={category.id} value={String(category.id)}>
@@ -120,6 +145,7 @@ export default function TaskForm({ initialValues, isEdit = false, submitLabel, o
             label="Assigned to"
             value={form.assignedToUserId}
             onChange={handleChange('assignedToUserId')}
+            disabled={users.loading}
             helperText={isEdit ? '' : 'Leave empty to assign the task to yourself.'}
           >
             <MenuItem value="">{isEdit ? 'Unassigned' : 'Me'}</MenuItem>

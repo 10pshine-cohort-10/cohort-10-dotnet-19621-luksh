@@ -109,6 +109,7 @@ export default function TaskListPage() {
           label="Category"
           value={filters.categoryId || ALL}
           onChange={handleFilterChange('categoryId')}
+          disabled={categories.loading}
           sx={{ minWidth: 160 }}
         >
           <MenuItem value={ALL}>All</MenuItem>
@@ -121,6 +122,12 @@ export default function TaskListPage() {
 
         {hasFilters && <Button onClick={clearFilters}>Clear filters</Button>}
       </Box>
+
+      {categories.error && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          Could not load categories: {categories.error}
+        </Alert>
+      )}
 
       {tasks.loading && <CircularProgress />}
       {tasks.error && <Alert severity="error">{tasks.error}</Alert>}

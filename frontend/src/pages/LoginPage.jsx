@@ -13,7 +13,8 @@ export default function LoginPage() {
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
-  const redirectTo = location.state?.from?.pathname ?? '/dashboard'
+  const from = location.state?.from
+  const redirectTo = from ? `${from.pathname}${from.search ?? ''}${from.hash ?? ''}` : '/dashboard'
   const registered = Boolean(location.state?.registered)
 
   if (isAuthenticated) {

@@ -1,4 +1,8 @@
 export function getErrorMessage(error, fallback = 'Something went wrong. Please try again.') {
+  if (!error) {
+    return fallback
+  }
+
   const response = error.response
 
   // When the API is not running, the Vite dev proxy answers with an empty 500.

@@ -1,6 +1,9 @@
+
 import axios from 'axios'
 
-const TOKEN_KEY = 'token'
+export const TOKEN_KEY = 'token'
+const USER_KEY = 'user'
+const REQUEST_TIMEOUT_MS = 15000
 
 export const tokenStorage = {
   get: () => localStorage.getItem(TOKEN_KEY),
@@ -8,7 +11,7 @@ export const tokenStorage = {
   clear: () => localStorage.removeItem(TOKEN_KEY),
 }
 
-const client = axios.create({ baseURL: '/api' })
+const client = axios.create({ baseURL: '/api', timeout: REQUEST_TIMEOUT_MS })
 
 client.interceptors.request.use((config) => {
   const token = tokenStorage.get()
@@ -21,11 +24,20 @@ client.interceptors.request.use((config) => {
 client.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && tokenStorage.get()) {
+    const sentAuthorization = error.config?.headers?.Authorization
+    const currentToken = tokenStorage.get()
+
+    // A late 401 from an old session must not log out a newer login.
+    if (
+      error.response?.status === 401 &&
+      currentToken &&
+      sentAuthorization === `Bearer ${currentToken}`
+    ) {
       tokenStorage.clear()
-      localStorage.removeItem('user')
+      localStorage.removeItem(USER_KEY)
       window.location.assign('/login')
     }
+
     return Promise.reject(error)
   },
 )
