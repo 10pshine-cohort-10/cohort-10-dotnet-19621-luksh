@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   Alert,
   Box,
@@ -35,18 +35,25 @@ export default function AdminUsersPage() {
   const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [notice, setNotice] = useState('')
+  const [noticeSeverity, setNoticeSeverity] = useState('success')
+  const dialogOpenRef = useRef(false)
 
   const { data: users, error, loading } = useApi(getUsers, `users:${version}`)
 
   const openDialog = () => {
     setForm(EMPTY_FORM)
     setFormError('')
+    dialogOpenRef.current = true
     setDialogOpen(true)
   }
 
   const closeDialog = () => {
-    if (!submitting) {
-      setDialogOpen(false)
+    dialogOpenRef.current = false
+    setDialogOpen(false)
+
+    if (submitting) {
+      setNoticeSeverity('info')
+      setNotice('User creation is still processing. The users list will refresh when the request finishes.')
     }
   }
 
@@ -67,19 +74,36 @@ export default function AdminUsersPage() {
       return
     }
 
+    const payload = {
+      name: form.name.trim(),
+      email: form.email.trim(),
+      password: form.password,
+      role: form.role,
+    }
+
     setSubmitting(true)
+
     try {
-      await createUser({
-        name: form.name.trim(),
-        email: form.email.trim(),
-        password: form.password,
-        role: form.role,
-      })
+      await createUser(payload)
+
+      dialogOpenRef.current = false
       setDialogOpen(false)
-      setNotice(`User ${form.email.trim()} was created as ${form.role}.`)
+      setNoticeSeverity('success')
+      setNotice(`User ${payload.email} was created as ${payload.role}.`)
       setVersion((current) => current + 1)
     } catch (err) {
-      setFormError(getErrorMessage(err))
+      const message = getErrorMessage(err)
+
+      if (dialogOpenRef.current) {
+        setFormError(message)
+      } else {
+        setNoticeSeverity('error')
+        setNotice(`User creation could not be confirmed: ${message}`)
+      }
+
+      // Reconcile the list because the server may have saved the user
+      // even if the request ended with an error.
+      setVersion((current) => current + 1)
     } finally {
       setSubmitting(false)
     }
@@ -91,16 +115,17 @@ export default function AdminUsersPage() {
         <Typography variant="h5" component="h1">
           Users
         </Typography>
-        <Button variant="contained" onClick={openDialog}>
+        <Button variant="contained" onClick={openDialog} disabled={submitting}>
           Add user
         </Button>
       </Box>
 
       {notice && (
-        <Alert severity="success" onClose={() => setNotice('')} sx={{ mb: 2 }}>
+        <Alert severity={noticeSeverity} onClose={() => setNotice('')} sx={{ mb: 2 }}>
           {notice}
         </Alert>
       )}
+
       {loading && <CircularProgress />}
       {error && <Alert severity="error">{error}</Alert>}
 
@@ -139,8 +164,21 @@ export default function AdminUsersPage() {
         <DialogTitle>Add user</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '8px !important' }}>
           {formError && <Alert severity="error">{formError}</Alert>}
-          <TextField label="Name" value={form.name} onChange={handleChange('name')} required autoFocus />
-          <TextField label="Email" type="email" value={form.email} onChange={handleChange('email')} required />
+
+          <TextField
+            label="Name"
+            value={form.name}
+            onChange={handleChange('name')}
+            required
+            autoFocus
+          />
+          <TextField
+            label="Email"
+            type="email"
+            value={form.email}
+            onChange={handleChange('email')}
+            required
+          />
           <TextField
             label="Password"
             type="password"
@@ -157,8 +195,9 @@ export default function AdminUsersPage() {
             ))}
           </TextField>
         </DialogContent>
+
         <DialogActions>
-          <Button onClick={closeDialog} disabled={submitting}>
+          <Button onClick={closeDialog}>
             Cancel
           </Button>
           <Button variant="contained" onClick={handleSubmit} disabled={submitting}>

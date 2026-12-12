@@ -44,17 +44,18 @@ export default function TaskDetailPage() {
 
   const { data: task, error, loading } = useApi(() => getTask(id), `task:${id}:${version}`)
 
-  const handleStatusChange = async (event) => {
+  const handleStatusChange = (event) => {
+    const status = event.target.value
     setActionError('')
     setBusy(true)
-    try {
-      await updateTask(id, toUpdatePayload(task, { status: event.target.value }))
-      setVersion((current) => current + 1)
-    } catch (err) {
-      setActionError(getErrorMessage(err))
-    } finally {
-      setBusy(false)
-    }
+
+    // Re-read the task right before saving so unrelated fields are not
+    // overwritten with a stale copy.
+    getTask(id)
+      .then((latest) => updateTask(id, toUpdatePayload(latest, { status })))
+      .then(() => setVersion((current) => current + 1))
+      .catch((err) => setActionError(getErrorMessage(err)))
+      .finally(() => setBusy(false))
   }
 
   const handleDelete = async () => {

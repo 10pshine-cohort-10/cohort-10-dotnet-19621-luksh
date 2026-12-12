@@ -30,6 +30,7 @@ A web-based task management system built with ASP.NET Core and React. Users regi
 
 Run these commands from the repository root:
 
+    dotnet tool install --global dotnet-ef
     cd backend/TaskManagement.Api
     dotnet user-secrets init
     dotnet user-secrets set "Jwt:Key" "<a random string of at least 32 characters>"

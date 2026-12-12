@@ -27,6 +27,7 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<Category>(e =>
         {
             e.Property(c => c.Name).IsRequired().HasMaxLength(100);
+            e.HasIndex(c => c.Name).IsUnique();
         });
 
         modelBuilder.Entity<TaskItem>(e =>

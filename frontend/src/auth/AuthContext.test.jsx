@@ -18,6 +18,7 @@ describe('AuthContext', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
+    tokenStorage.get.mockReturnValue(null)
   })
 
   it('starts unauthenticated when no user is stored', () => {
@@ -29,9 +30,17 @@ describe('AuthContext', () => {
   })
 
   it('loads stored user from localStorage', () => {
-    localStorage.setItem('user', JSON.stringify({
-      id: 1, name: 'Admin', email: 'admin@example.com', role: 'Admin',
-    }))
+    tokenStorage.get.mockReturnValue('stored-token')
+
+    localStorage.setItem(
+      'user',
+      JSON.stringify({
+        id: 1,
+        name: 'Admin',
+        email: 'admin@example.com',
+        role: 'Admin',
+      }),
+    )
 
     const { result } = renderHook(() => useAuth(), { wrapper })
 
@@ -41,6 +50,7 @@ describe('AuthContext', () => {
   })
 
   it('handles invalid stored user data', () => {
+    tokenStorage.get.mockReturnValue('stored-token')
     localStorage.setItem('user', '{invalid json')
 
     const { result } = renderHook(() => useAuth(), { wrapper })
