@@ -21,7 +21,12 @@ public class TaskService : ITaskService
     }
 
     public async Task<IReadOnlyList<TaskResponse>> GetTasksAsync(
-        int userId, bool isPrivileged, TaskItemStatus? status, TaskPriority? priority, int? categoryId)
+        int userId,
+        bool isPrivileged,
+        TaskItemStatus? status,
+        TaskPriority? priority,
+        int? categoryId,
+        string? search = null)
     {
         IQueryable<TaskItem> query = _context.Tasks
             .AsNoTracking()
@@ -46,6 +51,15 @@ public class TaskService : ITaskService
         if (categoryId.HasValue)
         {
             query = query.Where(t => t.CategoryId == categoryId.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+
+            query = query.Where(t =>
+                t.Title.Contains(term) ||
+                (t.Description != null && t.Description.Contains(term)));
         }
 
         var tasks = await query.OrderByDescending(t => t.CreatedAt).ToListAsync();
@@ -75,6 +89,7 @@ public class TaskService : ITaskService
         {
             return ServiceResult<TaskResponse>.Invalid("Invalid priority.");
         }
+
         var assignedToUserId = isPrivileged ? request.AssignedToUserId ?? userId : userId;
 
         var error = await ValidateReferencesAsync(request.CategoryId, assignedToUserId);
@@ -95,7 +110,8 @@ public class TaskService : ITaskService
 
         _context.Tasks.Add(task);
         await _context.SaveChangesAsync();
-                _logger.LogInformation("Task {TaskId} created by user {UserId}", task.Id, userId);
+
+        _logger.LogInformation("Task {TaskId} created by user {UserId}", task.Id, userId);
 
         var created = await GetByIdAsync(task.Id, userId, isPrivileged);
         return created is null
@@ -115,10 +131,14 @@ public class TaskService : ITaskService
         {
             return ServiceResult<TaskResponse>.Invalid("Invalid priority.");
         }
+
         var task = await _context.Tasks.FirstOrDefaultAsync(t => t.Id == id);
         if (task is null || !CanAccess(task, userId, isPrivileged))
         {
-                _logger.LogWarning("User {UserId} tried to update missing or inaccessible task {TaskId}", userId, id);
+            _logger.LogWarning(
+                "User {UserId} tried to update missing or inaccessible task {TaskId}",
+                userId, id);
+
             return ServiceResult<TaskResponse>.NotFound();
         }
 
@@ -139,7 +159,8 @@ public class TaskService : ITaskService
         task.AssignedToUserId = assignedToUserId;
 
         await _context.SaveChangesAsync();
-                _logger.LogInformation("Task {TaskId} updated by user {UserId}", task.Id, userId);
+
+        _logger.LogInformation("Task {TaskId} updated by user {UserId}", task.Id, userId);
 
         var updated = await GetByIdAsync(task.Id, userId, isPrivileged);
         return updated is null
@@ -152,13 +173,17 @@ public class TaskService : ITaskService
         var task = await _context.Tasks.FirstOrDefaultAsync(t => t.Id == id);
         if (task is null || !CanAccess(task, userId, isPrivileged))
         {
-                     _logger.LogWarning("User {UserId} tried to delete missing or inaccessible task {TaskId}", userId, id);
+            _logger.LogWarning(
+                "User {UserId} tried to delete missing or inaccessible task {TaskId}",
+                userId, id);
+
             return false;
         }
 
         _context.Tasks.Remove(task);
         await _context.SaveChangesAsync();
-                _logger.LogInformation("Task {TaskId} deleted by user {UserId}", id, userId);
+
+        _logger.LogInformation("Task {TaskId} deleted by user {UserId}", id, userId);
         return true;
     }
 
@@ -176,7 +201,8 @@ public class TaskService : ITaskService
             .Select(g => new { Status = g.Key, Count = g.Count() })
             .ToListAsync();
 
-        int CountFor(TaskItemStatus status) => counts.FirstOrDefault(c => c.Status == status)?.Count ?? 0;
+        int CountFor(TaskItemStatus status) =>
+            counts.FirstOrDefault(c => c.Status == status)?.Count ?? 0;
 
         return new DashboardResponse
         {
@@ -194,12 +220,14 @@ public class TaskService : ITaskService
 
     private async Task<string?> ValidateReferencesAsync(int? categoryId, int? assignedToUserId)
     {
-        if (categoryId.HasValue && !await _context.Categories.AnyAsync(c => c.Id == categoryId.Value))
+        if (categoryId.HasValue &&
+            !await _context.Categories.AnyAsync(c => c.Id == categoryId.Value))
         {
             return "Category does not exist.";
         }
 
-        if (assignedToUserId.HasValue && !await _context.Users.AnyAsync(u => u.Id == assignedToUserId.Value))
+        if (assignedToUserId.HasValue &&
+            !await _context.Users.AnyAsync(u => u.Id == assignedToUserId.Value))
         {
             return "Assigned user does not exist.";
         }

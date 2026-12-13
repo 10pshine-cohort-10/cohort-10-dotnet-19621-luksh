@@ -12,6 +12,8 @@ namespace TaskManagement.Api.Controllers;
 [Route("api/[controller]")]
 public class TasksController : ControllerBase
 {
+    private const int MaxSearchLength = 100;
+
     private readonly ITaskService _taskService;
 
     public TasksController(ITaskService taskService)
@@ -19,7 +21,7 @@ public class TasksController : ControllerBase
         _taskService = taskService;
     }
 
-      private bool IsPrivileged => User.IsInRole(nameof(UserRole.Admin));
+    private bool IsPrivileged => User.IsInRole(nameof(UserRole.Admin));
 
     private bool TryGetUserId(out int userId)
     {
@@ -30,14 +32,22 @@ public class TasksController : ControllerBase
     public async Task<IActionResult> GetAll(
         [FromQuery] TaskItemStatus? status,
         [FromQuery] TaskPriority? priority,
-        [FromQuery] int? categoryId)
+        [FromQuery] int? categoryId,
+        [FromQuery] string? search)
     {
         if (!TryGetUserId(out var userId))
         {
             return Unauthorized();
         }
 
-        var tasks = await _taskService.GetTasksAsync(userId, IsPrivileged, status, priority, categoryId);
+        if (search?.Length > MaxSearchLength)
+        {
+            return BadRequest(new { message = "Search text is too long." });
+        }
+
+        var tasks = await _taskService.GetTasksAsync(
+            userId, IsPrivileged, status, priority, categoryId, search);
+
         return Ok(tasks);
     }
 

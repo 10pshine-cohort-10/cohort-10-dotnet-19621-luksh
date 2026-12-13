@@ -6,7 +6,12 @@ namespace TaskManagement.Api.Services;
 public interface ITaskService
 {
     Task<IReadOnlyList<TaskResponse>> GetTasksAsync(
-        int userId, bool isPrivileged, TaskItemStatus? status, TaskPriority? priority, int? categoryId);
+        int userId,
+        bool isPrivileged,
+        TaskItemStatus? status,
+        TaskPriority? priority,
+        int? categoryId,
+        string? search = null);
 
     Task<TaskResponse?> GetByIdAsync(int id, int userId, bool isPrivileged);
     Task<ServiceResult<TaskResponse>> CreateAsync(TaskCreateRequest request, int userId, bool isPrivileged);

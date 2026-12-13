@@ -272,4 +272,58 @@ describe('TaskListPage', () => {
       screen.getByRole('option', { name: 'Personal' }),
     ).toBeInTheDocument()
   })
+
+  it('updates the search parameter in the URL when search is submitted', async () => {
+    const user = userEvent.setup()
+
+    renderPage()
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Search tasks' }),
+      'project',
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Search' }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('current-location')).toHaveTextContent(
+        '/tasks?search=project',
+      )
+    })
+  })
+
+  it('preserves existing filters when search is submitted', async () => {
+    const user = userEvent.setup()
+
+    renderPage('/tasks?status=Pending')
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Search tasks' }),
+      'project',
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Search' }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('current-location')).toHaveTextContent(
+        '/tasks?status=Pending&search=project',
+      )
+    })
+  })
+
+  it('clears the search parameter when Clear filters is clicked', async () => {
+    const user = userEvent.setup()
+
+    renderPage('/tasks?search=project')
+
+    await user.click(
+      screen.getByRole('button', { name: 'Clear filters' }),
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('current-location')).toHaveTextContent(
+        '/tasks',
+      )
+    })
+  })
 })
