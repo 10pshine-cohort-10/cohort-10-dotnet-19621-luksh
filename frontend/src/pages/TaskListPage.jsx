@@ -1,0 +1,188 @@
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  Link,
+  MenuItem,
+  Paper,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from '@mui/material'
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom'
+import { getCategories, getTasks } from '../api/tasks'
+import { useApi } from '../api/useApi'
+import { useAuth } from '../auth/AuthContext'
+import { PriorityChip, StatusChip } from '../components/TaskChips'
+import { PRIORITIES, STATUSES, STATUS_LABELS } from '../constants'
+import { formatDate } from '../utils/format'
+
+const ALL = 'all'
+
+export default function TaskListPage() {
+  const navigate = useNavigate()
+  const { isAdmin } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  const rawStatus = searchParams.get('status') ?? ''
+  const rawPriority = searchParams.get('priority') ?? ''
+  const rawCategory = searchParams.get('categoryId') ?? ''
+
+  const filters = {
+    status: STATUSES.includes(rawStatus) ? rawStatus : '',
+    priority: PRIORITIES.includes(rawPriority) ? rawPriority : '',
+    categoryId: /^\d+$/.test(rawCategory) ? rawCategory : '',
+  }
+
+  const tasks = useApi(
+    () => getTasks(filters),
+    `tasks:${filters.status}|${filters.priority}|${filters.categoryId}`,
+  )
+  const categories = useApi(getCategories, 'categories')
+
+  const handleFilterChange = (field) => (event) => {
+    const next = new URLSearchParams(searchParams)
+    if (event.target.value === ALL) {
+      next.delete(field)
+    } else {
+      next.set(field, event.target.value)
+    }
+    setSearchParams(next, { replace: true })
+  }
+
+  const clearFilters = () => setSearchParams({}, { replace: true })
+  const hasFilters = Boolean(filters.status || filters.priority || filters.categoryId)
+
+  return (
+    <Box>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+        <Typography variant="h5" component="h1">
+          Tasks
+        </Typography>
+        <Button variant="contained" onClick={() => navigate('/tasks/new')}>
+          New task
+        </Button>
+      </Box>
+
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 3 }}>
+        <TextField
+          select
+          size="small"
+          label="Status"
+          value={filters.status || ALL}
+          onChange={handleFilterChange('status')}
+          sx={{ minWidth: 160 }}
+        >
+          <MenuItem value={ALL}>All</MenuItem>
+          {STATUSES.map((status) => (
+            <MenuItem key={status} value={status}>
+              {STATUS_LABELS[status]}
+            </MenuItem>
+          ))}
+        </TextField>
+
+        <TextField
+          select
+          size="small"
+          label="Priority"
+          value={filters.priority || ALL}
+          onChange={handleFilterChange('priority')}
+          sx={{ minWidth: 160 }}
+        >
+          <MenuItem value={ALL}>All</MenuItem>
+          {PRIORITIES.map((priority) => (
+            <MenuItem key={priority} value={priority}>
+              {priority}
+            </MenuItem>
+          ))}
+        </TextField>
+
+        <TextField
+          select
+          size="small"
+          label="Category"
+          value={filters.categoryId || ALL}
+          onChange={handleFilterChange('categoryId')}
+          disabled={categories.loading}
+          sx={{ minWidth: 160 }}
+        >
+          <MenuItem value={ALL}>All</MenuItem>
+          {(categories.data ?? []).map((category) => (
+            <MenuItem key={category.id} value={String(category.id)}>
+              {category.name}
+            </MenuItem>
+          ))}
+        </TextField>
+
+        {hasFilters && <Button onClick={clearFilters}>Clear filters</Button>}
+      </Box>
+
+      {categories.error && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          Could not load categories: {categories.error}
+        </Alert>
+      )}
+
+      {tasks.loading && <CircularProgress />}
+      {tasks.error && <Alert severity="error">{tasks.error}</Alert>}
+
+      {tasks.data && tasks.data.length === 0 && (
+        <Alert
+          severity="info"
+          action={
+            !hasFilters && (
+              <Button color="inherit" size="small" onClick={() => navigate('/tasks/new')}>
+                Create task
+              </Button>
+            )
+          }
+        >
+          {hasFilters ? 'No tasks match the selected filters.' : 'You have no tasks yet.'}
+        </Alert>
+      )}
+
+      {tasks.data && tasks.data.length > 0 && (
+        <TableContainer component={Paper}>
+          <Table>
+            <TableHead>
+              <TableRow>
+                <TableCell>Title</TableCell>
+                <TableCell>Category</TableCell>
+                <TableCell>Priority</TableCell>
+                <TableCell>Status</TableCell>
+                <TableCell>Due date</TableCell>
+                {isAdmin && <TableCell>Assigned to</TableCell>}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {tasks.data.map((task) => (
+                <TableRow key={task.id} hover>
+                  <TableCell>
+                    <Link component={RouterLink} to={`/tasks/${task.id}`} underline="hover">
+                      {task.title}
+                    </Link>
+                  </TableCell>
+                  <TableCell>{task.categoryName ?? '-'}</TableCell>
+                  <TableCell>
+                    <PriorityChip priority={task.priority} />
+                  </TableCell>
+                  <TableCell>
+                    <StatusChip status={task.status} />
+                  </TableCell>
+                  <TableCell>{formatDate(task.dueDate)}</TableCell>
+                  {isAdmin && <TableCell>{task.assignedToUserName ?? '-'}</TableCell>}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+    </Box>
+  )
+}

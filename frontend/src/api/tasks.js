@@ -1,0 +1,23 @@
+import client from './client'
+
+export const getDashboard = () => client.get('/tasks/dashboard').then((response) => response.data)
+
+export const getTasks = ({ status, priority, categoryId } = {}) => {
+  const params = {}
+  if (status) params.status = status
+  if (priority) params.priority = priority
+  if (categoryId) params.categoryId = categoryId
+
+  return client.get('/tasks', { params }).then((response) => response.data)
+}
+
+export const getTask = (id) => client.get(`/tasks/${id}`).then((response) => response.data)
+
+export const createTask = (payload) => client.post('/tasks', payload).then((response) => response.data)
+
+export const updateTask = (id, payload) =>
+  client.put(`/tasks/${id}`, payload).then((response) => response.data)
+
+export const deleteTask = (id) => client.delete(`/tasks/${id}`)
+
+export const getCategories = () => client.get('/categories').then((response) => response.data)
