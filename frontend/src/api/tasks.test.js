@@ -6,6 +6,7 @@ import {
   getTask,
   createTask,
   updateTask,
+  updateTaskStatus,
   deleteTask,
   getCategories,
 } from './tasks'
@@ -15,6 +16,7 @@ vi.mock('./client', () => ({
     get: vi.fn(),
     post: vi.fn(),
     put: vi.fn(),
+    patch: vi.fn(),
     delete: vi.fn(),
   },
 }))
@@ -60,6 +62,17 @@ describe('Task API', () => {
     const payload = { title: 'Updated task' }
     await updateTask(1, payload)
     expect(client.put).toHaveBeenCalledWith('/tasks/1', payload)
+  })
+
+  it('updates only the task status', async () => {
+    client.patch.mockResolvedValue({ data: { id: 1, status: 'Completed' } })
+    await expect(updateTaskStatus(1, 'Completed')).resolves.toEqual({
+      id: 1,
+      status: 'Completed',
+    })
+    expect(client.patch).toHaveBeenCalledWith('/tasks/1/status', {
+      status: 'Completed',
+    })
   })
 
   it('deletes a task', async () => {

@@ -2,11 +2,13 @@ import client from './client'
 
 export const getDashboard = () => client.get('/tasks/dashboard').then((response) => response.data)
 
-export const getTasks = ({ status, priority, categoryId } = {}) => {
+export const getTasks = ({ status, priority, categoryId, search } = {}) => {
   const params = {}
+
   if (status) params.status = status
   if (priority) params.priority = priority
   if (categoryId) params.categoryId = categoryId
+  if (search?.trim()) params.search = search.trim()
 
   return client.get('/tasks', { params }).then((response) => response.data)
 }
@@ -17,6 +19,9 @@ export const createTask = (payload) => client.post('/tasks', payload).then((resp
 
 export const updateTask = (id, payload) =>
   client.put(`/tasks/${id}`, payload).then((response) => response.data)
+
+export const updateTaskStatus = (id, status) =>
+  client.patch(`/tasks/${id}/status`, { status }).then((response) => response.data)
 
 export const deleteTask = (id) => client.delete(`/tasks/${id}`)
 

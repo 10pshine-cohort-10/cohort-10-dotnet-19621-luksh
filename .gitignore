@@ -484,3 +484,6 @@ node_modules/
 dist/
 .env
 appsettings.Development.json
+.sonarqube/
+.scannerwork/
+frontend/coverage/

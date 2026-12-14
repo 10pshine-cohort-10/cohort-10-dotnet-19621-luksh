@@ -20,10 +20,21 @@ public class TaskServiceTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     private async Task<TaskResponse> CreateTaskAsync(
-        int userId, string title = "Task", TaskPriority priority = TaskPriority.Medium)
+        int userId,
+        string title = "Task",
+        TaskPriority priority = TaskPriority.Medium,
+        string? description = null)
     {
         var result = await _service.CreateAsync(
-            new TaskCreateRequest { Title = title, Priority = priority }, userId, isPrivileged: false);
+            new TaskCreateRequest
+            {
+                Title = title,
+                Priority = priority,
+                Description = description
+            },
+            userId,
+            isPrivileged: false);
+
         return result.Value!;
     }
 
@@ -37,7 +48,8 @@ public class TaskServiceTests : IDisposable
         var other = await _db.AddUserAsync("other@example.com");
 
         var result = await _service.CreateAsync(
-            new TaskCreateRequest { Title = "Task", AssignedToUserId = other.Id }, user.Id, isPrivileged: false);
+            new TaskCreateRequest { Title = "Task", AssignedToUserId = other.Id },
+            user.Id, isPrivileged: false);
 
         Assert.Equal(ServiceStatus.Success, result.Status);
         Assert.Equal(user.Id, result.Value!.AssignedToUserId);
@@ -50,7 +62,8 @@ public class TaskServiceTests : IDisposable
         var user = await _db.AddUserAsync("user@example.com");
 
         var result = await _service.CreateAsync(
-            new TaskCreateRequest { Title = "Task", AssignedToUserId = user.Id }, admin.Id, isPrivileged: true);
+            new TaskCreateRequest { Title = "Task", AssignedToUserId = user.Id },
+            admin.Id, isPrivileged: true);
 
         Assert.Equal(ServiceStatus.Success, result.Status);
         Assert.Equal(user.Id, result.Value!.AssignedToUserId);
@@ -62,7 +75,8 @@ public class TaskServiceTests : IDisposable
         var admin = await _db.AddUserAsync("admin@example.com", UserRole.Admin);
 
         var result = await _service.CreateAsync(
-            new TaskCreateRequest { Title = "Task", CategoryId = 999 }, admin.Id, isPrivileged: true);
+            new TaskCreateRequest { Title = "Task", CategoryId = 999 },
+            admin.Id, isPrivileged: true);
 
         Assert.Equal(ServiceStatus.Invalid, result.Status);
     }
@@ -73,7 +87,8 @@ public class TaskServiceTests : IDisposable
         var user = await _db.AddUserAsync("user@example.com");
 
         var result = await _service.CreateAsync(
-            new TaskCreateRequest { Title = "Task", Priority = (TaskPriority)999 }, user.Id, isPrivileged: false);
+            new TaskCreateRequest { Title = "Task", Priority = (TaskPriority)999 },
+            user.Id, isPrivileged: false);
 
         Assert.Equal(ServiceStatus.Invalid, result.Status);
     }
@@ -106,6 +121,33 @@ public class TaskServiceTests : IDisposable
 
         Assert.Single(tasks);
         Assert.Equal("Urgent", tasks[0].Title);
+    }
+
+    [Fact]
+    public async Task GetTasks_Search_MatchesTitleOrDescription()
+    {
+        var user = await _db.AddUserAsync("user@example.com");
+
+        await CreateTaskAsync(user.Id, "Write report", description: "Monthly summary");
+        await CreateTaskAsync(user.Id, "Buy groceries", description: "Quarterly numbers");
+        await CreateTaskAsync(user.Id, "Clean desk", description: "Office maintenance");
+
+        var titleMatches = await _service.GetTasksAsync(
+            user.Id, false, null, null, null, "report");
+
+        var descriptionMatches = await _service.GetTasksAsync(
+            user.Id, false, null, null, null, "Quarterly");
+
+        var noMatches = await _service.GetTasksAsync(
+            user.Id, false, null, null, null, "zzz");
+
+        Assert.Single(titleMatches);
+        Assert.Equal("Write report", titleMatches[0].Title);
+
+        Assert.Single(descriptionMatches);
+        Assert.Equal("Buy groceries", descriptionMatches[0].Title);
+
+        Assert.Empty(noMatches);
     }
 
     [Fact]
@@ -173,6 +215,57 @@ public class TaskServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateStatus_ChangesOnlyTheStatus()
+    {
+        var user = await _db.AddUserAsync("user@example.com");
+        var task = await CreateTaskAsync(
+            user.Id, "Original title", TaskPriority.High, "Original description");
+
+        var result = await _service.UpdateStatusAsync(
+            task.Id,
+            new TaskStatusUpdateRequest { Status = TaskItemStatus.Completed },
+            user.Id,
+            isPrivileged: false);
+
+        Assert.Equal(ServiceStatus.Success, result.Status);
+        Assert.Equal(TaskItemStatus.Completed, result.Value!.Status);
+        Assert.Equal("Original title", result.Value.Title);
+        Assert.Equal("Original description", result.Value.Description);
+        Assert.Equal(TaskPriority.High, result.Value.Priority);
+    }
+
+    [Fact]
+    public async Task UpdateStatus_OtherUsersTask_ReturnsNotFound()
+    {
+        var user = await _db.AddUserAsync("user@example.com");
+        var other = await _db.AddUserAsync("other@example.com");
+        var task = await CreateTaskAsync(other.Id);
+
+        var result = await _service.UpdateStatusAsync(
+            task.Id,
+            new TaskStatusUpdateRequest { Status = TaskItemStatus.Completed },
+            user.Id,
+            isPrivileged: false);
+
+        Assert.Equal(ServiceStatus.NotFound, result.Status);
+    }
+
+    [Fact]
+    public async Task UpdateStatus_UndefinedStatus_ReturnsInvalid()
+    {
+        var user = await _db.AddUserAsync("user@example.com");
+        var task = await CreateTaskAsync(user.Id);
+
+        var result = await _service.UpdateStatusAsync(
+            task.Id,
+            new TaskStatusUpdateRequest { Status = (TaskItemStatus)999 },
+            user.Id,
+            isPrivileged: false);
+
+        Assert.Equal(ServiceStatus.Invalid, result.Status);
+    }
+
+    [Fact]
     public async Task Delete_OwnTask_RemovesIt()
     {
         var user = await _db.AddUserAsync("user@example.com");
@@ -206,8 +299,11 @@ public class TaskServiceTests : IDisposable
         var inProgress = await CreateTaskAsync(user.Id, "In progress");
         var completed = await CreateTaskAsync(user.Id, "Completed");
         await CreateTaskAsync(other.Id, "Other user's task");
-        await _service.UpdateAsync(inProgress.Id, UpdateTo(inProgress, TaskItemStatus.InProgress), user.Id, false);
-        await _service.UpdateAsync(completed.Id, UpdateTo(completed, TaskItemStatus.Completed), user.Id, false);
+
+        await _service.UpdateAsync(
+            inProgress.Id, UpdateTo(inProgress, TaskItemStatus.InProgress), user.Id, false);
+        await _service.UpdateAsync(
+            completed.Id, UpdateTo(completed, TaskItemStatus.Completed), user.Id, false);
 
         var userDashboard = await _service.GetDashboardAsync(user.Id, isPrivileged: false);
         var adminDashboard = await _service.GetDashboardAsync(admin.Id, isPrivileged: true);

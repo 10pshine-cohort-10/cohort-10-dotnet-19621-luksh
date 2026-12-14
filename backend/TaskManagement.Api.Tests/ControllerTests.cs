@@ -18,8 +18,11 @@ public class ControllerTests
         public bool RegisterResult { get; set; }
         public AuthResponse? LoginResult { get; set; }
 
-        public Task<bool> RegisterAsync(RegisterRequest request) => Task.FromResult(RegisterResult);
-        public Task<AuthResponse?> LoginAsync(LoginRequest request) => Task.FromResult(LoginResult);
+        public Task<bool> RegisterAsync(RegisterRequest request) =>
+            Task.FromResult(RegisterResult);
+
+        public Task<AuthResponse?> LoginAsync(LoginRequest request) =>
+            Task.FromResult(LoginResult);
     }
 
     private sealed class FakeTaskService : ITaskService
@@ -27,26 +30,38 @@ public class ControllerTests
         public TaskResponse? ByIdResult { get; set; }
 
         public Task<IReadOnlyList<TaskResponse>> GetTasksAsync(
-            int userId, bool isPrivileged, TaskItemStatus? status, TaskPriority? priority, int? categoryId) =>
+            int userId,
+            bool isPrivileged,
+            TaskItemStatus? status,
+            TaskPriority? priority,
+            int? categoryId,
+            string? search = null) =>
             Task.FromResult<IReadOnlyList<TaskResponse>>(Array.Empty<TaskResponse>());
 
         public Task<TaskResponse?> GetByIdAsync(int id, int userId, bool isPrivileged) =>
             Task.FromResult(ByIdResult);
 
-        public Task<ServiceResult<TaskResponse>> CreateAsync(TaskCreateRequest request, int userId, bool isPrivileged) =>
+        public Task<ServiceResult<TaskResponse>> CreateAsync(
+            TaskCreateRequest request, int userId, bool isPrivileged) =>
             Task.FromResult(ServiceResult<TaskResponse>.Invalid("Invalid priority."));
 
         public Task<ServiceResult<TaskResponse>> UpdateAsync(
             int id, TaskUpdateRequest request, int userId, bool isPrivileged) =>
             Task.FromResult(ServiceResult<TaskResponse>.NotFound());
 
-        public Task<bool> DeleteAsync(int id, int userId, bool isPrivileged) => Task.FromResult(false);
+        public Task<ServiceResult<TaskResponse>> UpdateStatusAsync(
+            int id, TaskStatusUpdateRequest request, int userId, bool isPrivileged) =>
+            Task.FromResult(ServiceResult<TaskResponse>.NotFound());
+
+        public Task<bool> DeleteAsync(int id, int userId, bool isPrivileged) =>
+            Task.FromResult(false);
 
         public Task<DashboardResponse> GetDashboardAsync(int userId, bool isPrivileged) =>
             Task.FromResult(new DashboardResponse());
     }
 
-    private static TasksController CreateTasksController(FakeTaskService service, params Claim[] claims)
+    private static TasksController CreateTasksController(
+        FakeTaskService service, params Claim[] claims)
     {
         return new TasksController(service)
         {
@@ -67,7 +82,13 @@ public class ControllerTests
     {
         var controller = new AuthController(new FakeAuthService { RegisterResult = created });
 
-        var result = await controller.Register(new RegisterRequest { Name = "Ali", Email = "ali@example.com", Password = "Password1!" });
+        var result = await controller.Register(
+            new RegisterRequest
+            {
+                Name = "Ali",
+                Email = "ali@example.com",
+                Password = "Password1!"
+            });
 
         Assert.IsType<AcceptedResult>(result);
     }
@@ -77,7 +98,8 @@ public class ControllerTests
     {
         var controller = new AuthController(new FakeAuthService { LoginResult = null });
 
-        var result = await controller.Login(new LoginRequest { Email = "ali@example.com", Password = "wrong" });
+        var result = await controller.Login(
+            new LoginRequest { Email = "ali@example.com", Password = "wrong" });
 
         Assert.IsType<UnauthorizedObjectResult>(result);
     }
@@ -85,9 +107,11 @@ public class ControllerTests
     [Fact]
     public async Task Login_ValidCredentials_ReturnsOk()
     {
-        var controller = new AuthController(new FakeAuthService { LoginResult = new AuthResponse { Token = "token" } });
+        var controller = new AuthController(
+            new FakeAuthService { LoginResult = new AuthResponse { Token = "token" } });
 
-        var result = await controller.Login(new LoginRequest { Email = "ali@example.com", Password = "Password1!" });
+        var result = await controller.Login(
+            new LoginRequest { Email = "ali@example.com", Password = "Password1!" });
 
         Assert.IsType<OkObjectResult>(result);
     }
@@ -114,12 +138,48 @@ public class ControllerTests
     }
 
     [Fact]
+    public async Task UpdateTaskStatus_MissingTask_ReturnsNotFound()
+    {
+        var controller = CreateTasksController(
+            new FakeTaskService(), new Claim(ClaimTypes.NameIdentifier, "1"));
+
+        var result = await controller.UpdateStatus(
+            5, new TaskStatusUpdateRequest { Status = TaskItemStatus.Completed });
+
+        Assert.IsType<NotFoundResult>(result);
+    }
+
+    [Fact]
+    public async Task UpdateTaskStatus_WithoutUserClaim_ReturnsUnauthorized()
+    {
+        var controller = CreateTasksController(new FakeTaskService());
+
+        var result = await controller.UpdateStatus(
+            5, new TaskStatusUpdateRequest { Status = TaskItemStatus.Completed });
+
+        Assert.IsType<UnauthorizedResult>(result);
+    }
+
+    [Fact]
     public async Task CreateTask_InvalidRequest_ReturnsBadRequest()
     {
         var controller = CreateTasksController(
             new FakeTaskService(), new Claim(ClaimTypes.NameIdentifier, "1"));
 
         var result = await controller.Create(new TaskCreateRequest { Title = "Task" });
+
+        Assert.IsType<BadRequestObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task GetAllTasks_SearchTextTooLong_ReturnsBadRequest()
+    {
+        var controller = CreateTasksController(
+            new FakeTaskService(), new Claim(ClaimTypes.NameIdentifier, "1"));
+
+        var search = new string('a', 101);
+
+        var result = await controller.GetAll(null, null, null, search);
 
         Assert.IsType<BadRequestObjectResult>(result);
     }

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   Alert,
   Box,
@@ -24,6 +25,41 @@ import { PRIORITIES, STATUSES, STATUS_LABELS } from '../constants'
 import { formatDate } from '../utils/format'
 
 const ALL = 'all'
+const MAX_SEARCH_LENGTH = 100
+
+function TaskSearchForm({ initialValue, onSearch }) {
+  const [searchText, setSearchText] = useState(
+    initialValue.slice(0, MAX_SEARCH_LENGTH),
+  )
+
+  const handleSubmit = (event) => {
+    event.preventDefault()
+    onSearch(searchText.trim())
+  }
+
+  return (
+    <Box
+      component="form"
+      onSubmit={handleSubmit}
+      sx={{ display: 'flex', gap: 1, alignItems: 'center' }}
+    >
+      <TextField
+        size="small"
+        label="Search tasks"
+        placeholder="Title or description"
+        value={searchText}
+        onChange={(event) =>
+          setSearchText(event.target.value.slice(0, MAX_SEARCH_LENGTH))
+        }
+        inputProps={{ maxLength: MAX_SEARCH_LENGTH }}
+        sx={{ minWidth: 220 }}
+      />
+      <Button type="submit" variant="outlined">
+        Search
+      </Button>
+    </Box>
+  )
+}
 
 export default function TaskListPage() {
   const navigate = useNavigate()
@@ -33,31 +69,52 @@ export default function TaskListPage() {
   const rawStatus = searchParams.get('status') ?? ''
   const rawPriority = searchParams.get('priority') ?? ''
   const rawCategory = searchParams.get('categoryId') ?? ''
+  const rawSearch = searchParams.get('search') ?? ''
 
   const filters = {
     status: STATUSES.includes(rawStatus) ? rawStatus : '',
     priority: PRIORITIES.includes(rawPriority) ? rawPriority : '',
     categoryId: /^\d+$/.test(rawCategory) ? rawCategory : '',
+    search: rawSearch.trim().slice(0, MAX_SEARCH_LENGTH),
   }
 
   const tasks = useApi(
     () => getTasks(filters),
-    `tasks:${filters.status}|${filters.priority}|${filters.categoryId}`,
+    `tasks:${filters.status}|${filters.priority}|${filters.categoryId}|${filters.search}`,
   )
   const categories = useApi(getCategories, 'categories')
 
   const handleFilterChange = (field) => (event) => {
     const next = new URLSearchParams(searchParams)
+
     if (event.target.value === ALL) {
       next.delete(field)
     } else {
       next.set(field, event.target.value)
     }
+
     setSearchParams(next, { replace: true })
   }
 
-  const clearFilters = () => setSearchParams({}, { replace: true })
-  const hasFilters = Boolean(filters.status || filters.priority || filters.categoryId)
+  const handleSearch = (search) => {
+    const next = new URLSearchParams(searchParams)
+
+    if (search) {
+      next.set('search', search)
+    } else {
+      next.delete('search')
+    }
+
+    setSearchParams(next, { replace: true })
+  }
+
+  const clearFilters = () => {
+    setSearchParams({}, { replace: true })
+  }
+
+  const hasFilters = Boolean(
+    filters.status || filters.priority || filters.categoryId || filters.search,
+  )
 
   return (
     <Box>
@@ -70,7 +127,13 @@ export default function TaskListPage() {
         </Button>
       </Box>
 
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 3 }}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 3, alignItems: 'center' }}>
+        <TaskSearchForm
+          key={rawSearch}
+          initialValue={rawSearch}
+          onSearch={handleSearch}
+        />
+
         <TextField
           select
           size="small"
