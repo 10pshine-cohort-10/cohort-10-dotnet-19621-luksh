@@ -1,3 +1,4 @@
+
 using Microsoft.EntityFrameworkCore;
 using TaskManagement.Api.Data;
 using TaskManagement.Api.Dtos;
@@ -161,6 +162,40 @@ public class TaskService : ITaskService
         await _context.SaveChangesAsync();
 
         _logger.LogInformation("Task {TaskId} updated by user {UserId}", task.Id, userId);
+
+        var updated = await GetByIdAsync(task.Id, userId, isPrivileged);
+        return updated is null
+            ? ServiceResult<TaskResponse>.NotFound()
+            : ServiceResult<TaskResponse>.Ok(updated);
+    }
+
+    public async Task<ServiceResult<TaskResponse>> UpdateStatusAsync(
+        int id, TaskStatusUpdateRequest request, int userId, bool isPrivileged)
+    {
+        if (!Enum.IsDefined(request.Status))
+        {
+            return ServiceResult<TaskResponse>.Invalid("Invalid status.");
+        }
+
+        var task = await _context.Tasks.FirstOrDefaultAsync(t => t.Id == id);
+        if (task is null || !CanAccess(task, userId, isPrivileged))
+        {
+            _logger.LogWarning(
+                "User {UserId} tried to change the status of missing or inaccessible task {TaskId}",
+                userId, id);
+
+            return ServiceResult<TaskResponse>.NotFound();
+        }
+
+        task.Status = request.Status;
+        await _context.SaveChangesAsync();
+
+        if (_logger.IsEnabled(LogLevel.Information))
+{
+        _logger.LogInformation(
+        "Task {TaskId} status changed to {Status} by user {UserId}",
+        task.Id, task.Status, userId);
+}
 
         var updated = await GetByIdAsync(task.Id, userId, isPrivileged);
         return updated is null

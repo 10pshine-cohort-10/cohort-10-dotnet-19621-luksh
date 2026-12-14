@@ -20,6 +20,9 @@ export const createTask = (payload) => client.post('/tasks', payload).then((resp
 export const updateTask = (id, payload) =>
   client.put(`/tasks/${id}`, payload).then((response) => response.data)
 
+export const updateTaskStatus = (id, status) =>
+  client.patch(`/tasks/${id}/status`, { status }).then((response) => response.data)
+
 export const deleteTask = (id) => client.delete(`/tasks/${id}`)
 
 export const getCategories = () => client.get('/categories').then((response) => response.data)

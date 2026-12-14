@@ -1,3 +1,4 @@
+
 # Task Management Tool
 
 A web-based task management system built with ASP.NET Core and React. Users register, log in and manage their tasks. Admins see every task and can create users.
@@ -17,6 +18,8 @@ A web-based task management system built with ASP.NET Core and React. Users regi
 - Role-based visibility: users see only their tasks, admins see all
 - Dashboard with Pending, In Progress and Completed counts
 - Task list filters (status, priority, category)
+- Search tasks by title or description
+- Change a task's status with a dedicated endpoint, without touching its other fields
 - Admin screen to list users and create new users or admins
 - Default admin seeded from configuration
 
@@ -51,8 +54,39 @@ Open `http://localhost:5173`. The Vite dev server proxies `/api` to the backend,
 
 ## Running the tests
 
+Backend:
+
     cd backend
     dotnet test
+
+Frontend:
+
+    cd frontend
+    npm install
+    npm run test:run
+
+## Code quality (SonarQube)
+
+Run a local SonarQube Community Build at `http://localhost:9000`. Create the projects `task-management-backend` and `task-management-frontend`, then generate a token.
+
+Set the token in your current PowerShell terminal. Do not commit or share it:
+
+    $env:SONAR_TOKEN = "<your token>"
+
+Run both scans from the repository root:
+
+    .\scripts\sonar-backend.ps1
+    .\scripts\sonar-frontend.ps1
+
+The scripts run the backend (xUnit) and frontend (Vitest) tests with coverage before scanning.
+
+## API documentation
+
+When the API runs in Development, Swagger UI is available at:
+
+`http://localhost:5101/swagger`
+
+Use the Authorize button to paste a JWT from `POST /api/auth/login`.
 
 ## API overview
 
@@ -63,6 +97,7 @@ Open `http://localhost:5173`. The Vite dev server proxies `/api` to the backend,
 | GET | `/api/auth/me` | Authenticated |
 | GET, POST | `/api/tasks` | Authenticated |
 | GET, PUT, DELETE | `/api/tasks/{id}` | Authenticated (own tasks, or any for admins) |
+| PATCH | `/api/tasks/{id}/status` | Authenticated (own tasks, or any for admins) |
 | GET | `/api/tasks/dashboard` | Authenticated |
 | GET | `/api/categories` | Authenticated |
 | POST | `/api/categories` | Admin |
@@ -74,3 +109,4 @@ Open `http://localhost:5173`. The Vite dev server proxies `/api` to the backend,
       TaskManagement.Api/        ASP.NET Core Web API
       TaskManagement.Api.Tests/  xUnit tests
     frontend/                    React application
+    scripts/                     SonarQube scan scripts

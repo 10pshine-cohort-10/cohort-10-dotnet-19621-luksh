@@ -215,6 +215,57 @@ public class TaskServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateStatus_ChangesOnlyTheStatus()
+    {
+        var user = await _db.AddUserAsync("user@example.com");
+        var task = await CreateTaskAsync(
+            user.Id, "Original title", TaskPriority.High, "Original description");
+
+        var result = await _service.UpdateStatusAsync(
+            task.Id,
+            new TaskStatusUpdateRequest { Status = TaskItemStatus.Completed },
+            user.Id,
+            isPrivileged: false);
+
+        Assert.Equal(ServiceStatus.Success, result.Status);
+        Assert.Equal(TaskItemStatus.Completed, result.Value!.Status);
+        Assert.Equal("Original title", result.Value.Title);
+        Assert.Equal("Original description", result.Value.Description);
+        Assert.Equal(TaskPriority.High, result.Value.Priority);
+    }
+
+    [Fact]
+    public async Task UpdateStatus_OtherUsersTask_ReturnsNotFound()
+    {
+        var user = await _db.AddUserAsync("user@example.com");
+        var other = await _db.AddUserAsync("other@example.com");
+        var task = await CreateTaskAsync(other.Id);
+
+        var result = await _service.UpdateStatusAsync(
+            task.Id,
+            new TaskStatusUpdateRequest { Status = TaskItemStatus.Completed },
+            user.Id,
+            isPrivileged: false);
+
+        Assert.Equal(ServiceStatus.NotFound, result.Status);
+    }
+
+    [Fact]
+    public async Task UpdateStatus_UndefinedStatus_ReturnsInvalid()
+    {
+        var user = await _db.AddUserAsync("user@example.com");
+        var task = await CreateTaskAsync(user.Id);
+
+        var result = await _service.UpdateStatusAsync(
+            task.Id,
+            new TaskStatusUpdateRequest { Status = (TaskItemStatus)999 },
+            user.Id,
+            isPrivileged: false);
+
+        Assert.Equal(ServiceStatus.Invalid, result.Status);
+    }
+
+    [Fact]
     public async Task Delete_OwnTask_RemovesIt()
     {
         var user = await _db.AddUserAsync("user@example.com");

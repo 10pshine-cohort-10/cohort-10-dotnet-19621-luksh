@@ -1,3 +1,4 @@
+
 using TaskManagement.Api.Dtos;
 using TaskManagement.Api.Enums;
 
@@ -16,6 +17,10 @@ public interface ITaskService
     Task<TaskResponse?> GetByIdAsync(int id, int userId, bool isPrivileged);
     Task<ServiceResult<TaskResponse>> CreateAsync(TaskCreateRequest request, int userId, bool isPrivileged);
     Task<ServiceResult<TaskResponse>> UpdateAsync(int id, TaskUpdateRequest request, int userId, bool isPrivileged);
+
+    Task<ServiceResult<TaskResponse>> UpdateStatusAsync(
+        int id, TaskStatusUpdateRequest request, int userId, bool isPrivileged);
+
     Task<bool> DeleteAsync(int id, int userId, bool isPrivileged);
     Task<DashboardResponse> GetDashboardAsync(int userId, bool isPrivileged);
 }

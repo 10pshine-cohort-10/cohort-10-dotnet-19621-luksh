@@ -49,6 +49,10 @@ public class ControllerTests
             int id, TaskUpdateRequest request, int userId, bool isPrivileged) =>
             Task.FromResult(ServiceResult<TaskResponse>.NotFound());
 
+        public Task<ServiceResult<TaskResponse>> UpdateStatusAsync(
+            int id, TaskStatusUpdateRequest request, int userId, bool isPrivileged) =>
+            Task.FromResult(ServiceResult<TaskResponse>.NotFound());
+
         public Task<bool> DeleteAsync(int id, int userId, bool isPrivileged) =>
             Task.FromResult(false);
 
@@ -129,6 +133,29 @@ public class ControllerTests
         var controller = CreateTasksController(new FakeTaskService());
 
         var result = await controller.GetById(5);
+
+        Assert.IsType<UnauthorizedResult>(result);
+    }
+
+    [Fact]
+    public async Task UpdateTaskStatus_MissingTask_ReturnsNotFound()
+    {
+        var controller = CreateTasksController(
+            new FakeTaskService(), new Claim(ClaimTypes.NameIdentifier, "1"));
+
+        var result = await controller.UpdateStatus(
+            5, new TaskStatusUpdateRequest { Status = TaskItemStatus.Completed });
+
+        Assert.IsType<NotFoundResult>(result);
+    }
+
+    [Fact]
+    public async Task UpdateTaskStatus_WithoutUserClaim_ReturnsUnauthorized()
+    {
+        var controller = CreateTasksController(new FakeTaskService());
+
+        var result = await controller.UpdateStatus(
+            5, new TaskStatusUpdateRequest { Status = TaskItemStatus.Completed });
 
         Assert.IsType<UnauthorizedResult>(result);
     }

@@ -1,3 +1,4 @@
+
 import { useState } from 'react'
 import {
   Alert,
@@ -16,12 +17,11 @@ import {
 } from '@mui/material'
 import { useNavigate, useParams } from 'react-router-dom'
 import { getErrorMessage } from '../api/errors'
-import { deleteTask, getTask, updateTask } from '../api/tasks'
+import { deleteTask, getTask, updateTaskStatus } from '../api/tasks'
 import { useApi } from '../api/useApi'
 import { PriorityChip, StatusChip } from '../components/TaskChips'
 import { STATUSES, STATUS_LABELS } from '../constants'
 import { formatDate } from '../utils/format'
-import { toUpdatePayload } from '../utils/tasks'
 
 function Detail({ label, children }) {
   return (
@@ -45,14 +45,10 @@ export default function TaskDetailPage() {
   const { data: task, error, loading } = useApi(() => getTask(id), `task:${id}:${version}`)
 
   const handleStatusChange = (event) => {
-    const status = event.target.value
     setActionError('')
     setBusy(true)
 
-    // Re-read the task right before saving so unrelated fields are not
-    // overwritten with a stale copy.
-    getTask(id)
-      .then((latest) => updateTask(id, toUpdatePayload(latest, { status })))
+    updateTaskStatus(id, event.target.value)
       .then(() => setVersion((current) => current + 1))
       .catch((err) => setActionError(getErrorMessage(err)))
       .finally(() => setBusy(false))

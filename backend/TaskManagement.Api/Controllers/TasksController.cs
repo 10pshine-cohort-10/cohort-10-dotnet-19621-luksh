@@ -1,3 +1,4 @@
+
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -103,6 +104,27 @@ public class TasksController : ControllerBase
         }
 
         var result = await _taskService.UpdateAsync(id, request, userId, IsPrivileged);
+        return result.Status switch
+        {
+            ServiceStatus.Success => Ok(result.Value),
+            ServiceStatus.Invalid => BadRequest(new { message = result.Error }),
+            _ => NotFound()
+        };
+    }
+
+    [HttpPatch("{id:int}/status")]
+    [ProducesResponseType(typeof(TaskResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateStatus(int id, TaskStatusUpdateRequest request)
+    {
+        if (!TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var result = await _taskService.UpdateStatusAsync(id, request, userId, IsPrivileged);
         return result.Status switch
         {
             ServiceStatus.Success => Ok(result.Value),

@@ -9,7 +9,7 @@ import { STATUSES, STATUS_LABELS } from '../constants'
 const mocks = vi.hoisted(() => ({
   useApi: vi.fn(),
   getTask: vi.fn(),
-  updateTask: vi.fn(),
+  updateTaskStatus: vi.fn(),
   deleteTask: vi.fn(),
   task: null,
   error: '',
@@ -22,7 +22,7 @@ vi.mock('../api/useApi', () => ({
 
 vi.mock('../api/tasks', () => ({
   getTask: mocks.getTask,
-  updateTask: mocks.updateTask,
+  updateTaskStatus: mocks.updateTaskStatus,
   deleteTask: mocks.deleteTask,
 }))
 
@@ -72,7 +72,7 @@ describe('TaskDetailPage', () => {
     }))
 
     mocks.getTask.mockResolvedValue(initialTask)
-    mocks.updateTask.mockResolvedValue({})
+    mocks.updateTaskStatus.mockResolvedValue({})
     mocks.deleteTask.mockResolvedValue({})
   })
 
@@ -155,10 +155,7 @@ describe('TaskDetailPage', () => {
     )
 
     await waitFor(() => {
-      expect(mocks.updateTask).toHaveBeenCalledWith(
-        '1',
-        expect.objectContaining({ status: nextStatus }),
-      )
+      expect(mocks.updateTaskStatus).toHaveBeenCalledWith('1', nextStatus)
     })
   })
 
@@ -166,7 +163,7 @@ describe('TaskDetailPage', () => {
     const user = userEvent.setup()
     const nextStatus = STATUSES.find((status) => status !== initialTask.status)
 
-    mocks.updateTask.mockRejectedValue({
+    mocks.updateTaskStatus.mockRejectedValue({
       response: {
         status: 400,
         data: { message: 'Status update failed.' },
