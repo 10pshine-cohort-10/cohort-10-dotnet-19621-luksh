@@ -16,6 +16,10 @@ try {
     }
 
     npx @sonar/scan "-Dsonar.host.url=$HostUrl" "-Dsonar.token=$env:SONAR_TOKEN"
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Frontend SonarQube scan failed."
+    }
 }
 finally {
     Pop-Location

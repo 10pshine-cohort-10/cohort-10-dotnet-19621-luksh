@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.OpenApi;
 using System.Net;
 using System.Text;
 using System.Text.Json.Serialization;
@@ -101,7 +103,35 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
-builder.Services.AddOpenApi(options => options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer<BearerSecuritySchemeTransformer>();
+
+    options.AddOperationTransformer((operation, context, cancellationToken) =>
+    {
+        var endpointMetadata = context.Description.ActionDescriptor.EndpointMetadata;
+
+        var allowsAnonymous = endpointMetadata
+            .OfType<IAllowAnonymous>()
+            .Any();
+
+        var requiresAuthorization = endpointMetadata
+            .OfType<IAuthorizeData>()
+            .Any();
+
+        if (requiresAuthorization && !allowsAnonymous)
+        {
+            operation.Security ??= [];
+
+            operation.Security.Add(new OpenApiSecurityRequirement
+            {
+                [new OpenApiSecuritySchemeReference("Bearer", context.Document)] = []
+            });
+        }
+
+        return Task.CompletedTask;
+    });
+});
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())

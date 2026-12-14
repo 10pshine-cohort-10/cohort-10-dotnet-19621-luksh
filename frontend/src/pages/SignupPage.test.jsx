@@ -1,4 +1,3 @@
-
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -41,22 +40,19 @@ const fillSignupForm = ({
   password = 'password123',
   confirmPassword = 'password123',
 } = {}) => {
-  fireEvent.change(screen.getByRole('textbox', { name: /^name$/i }), {
+  fireEvent.change(screen.getByLabelText(/^Name/i), {
     target: { value: name },
   })
 
-  fireEvent.change(screen.getByRole('textbox', { name: /email/i }), {
+  fireEvent.change(screen.getByLabelText(/^Email/i), {
     target: { value: email },
   })
 
-  const form = screen.getByRole('button', { name: /sign up/i }).closest('form')
-  const passwordFields = form.querySelectorAll('input[type="password"]')
-
-  fireEvent.change(passwordFields[0], {
+  fireEvent.change(screen.getByLabelText(/^Password/i), {
     target: { value: password },
   })
 
-  fireEvent.change(passwordFields[1], {
+  fireEvent.change(screen.getByLabelText(/^Confirm password/i), {
     target: { value: confirmPassword },
   })
 }
@@ -71,8 +67,8 @@ describe('SignupPage', () => {
   it('renders the signup form', () => {
     renderSignupPage()
 
-    expect(screen.getByRole('textbox', { name: /^name$/i })).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: /email/i })).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Name/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Email/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /sign up/i })).toBeInTheDocument()
     expect(screen.getByText(/log in/i)).toBeInTheDocument()
   })

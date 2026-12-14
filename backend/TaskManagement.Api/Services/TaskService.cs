@@ -123,6 +123,8 @@ public class TaskService : ITaskService
     public async Task<ServiceResult<TaskResponse>> UpdateAsync(
         int id, TaskUpdateRequest request, int userId, bool isPrivileged)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
         if (!Enum.IsDefined(request.Status))
         {
             return ServiceResult<TaskResponse>.Invalid("Invalid status.");
@@ -172,6 +174,8 @@ public class TaskService : ITaskService
     public async Task<ServiceResult<TaskResponse>> UpdateStatusAsync(
         int id, TaskStatusUpdateRequest request, int userId, bool isPrivileged)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
         if (!Enum.IsDefined(request.Status))
         {
             return ServiceResult<TaskResponse>.Invalid("Invalid status.");
@@ -191,11 +195,11 @@ public class TaskService : ITaskService
         await _context.SaveChangesAsync();
 
         if (_logger.IsEnabled(LogLevel.Information))
-{
-        _logger.LogInformation(
-        "Task {TaskId} status changed to {Status} by user {UserId}",
-        task.Id, task.Status, userId);
-}
+        {
+            _logger.LogInformation(
+                "Task {TaskId} status changed to {Status} by user {UserId}",
+                task.Id, task.Status, userId);
+        }
 
         var updated = await GetByIdAsync(task.Id, userId, isPrivileged);
         return updated is null

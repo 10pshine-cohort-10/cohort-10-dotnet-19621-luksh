@@ -35,7 +35,7 @@ const SERVER_ERROR =
   'Cannot reach the server. Please check that the API is running.'
 
 const getPasswordInput = () =>
-  screen.getByRole('dialog').querySelector('input[type="password"]')
+  within(screen.getByRole('dialog')).getByLabelText(/Password/)
 
 const fillValidForm = () => {
   fireEvent.change(screen.getByRole('textbox', { name: /Name/ }), {

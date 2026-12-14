@@ -4,39 +4,34 @@ using Microsoft.OpenApi;
 
 namespace TaskManagement.Api.Infrastructure;
 
-internal sealed class BearerSecuritySchemeTransformer(IAuthenticationSchemeProvider authenticationSchemeProvider)
+internal sealed class BearerSecuritySchemeTransformer(
+    IAuthenticationSchemeProvider authenticationSchemeProvider)
     : IOpenApiDocumentTransformer
 {
     public async Task TransformAsync(
-        OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken cancellationToken)
+        OpenApiDocument document,
+        OpenApiDocumentTransformerContext context,
+        CancellationToken cancellationToken)
     {
         var schemes = await authenticationSchemeProvider.GetAllSchemesAsync();
+
         if (!schemes.Any(scheme => scheme.Name == "Bearer"))
         {
             return;
         }
 
         document.Components ??= new OpenApiComponents();
-        document.Components.SecuritySchemes = new Dictionary<string, IOpenApiSecurityScheme>
-        {
-            ["Bearer"] = new OpenApiSecurityScheme
-            {
-                Type = SecuritySchemeType.Http,
-                Scheme = "bearer",
-                In = ParameterLocation.Header,
-                BearerFormat = "JWT"
-            }
-        };
 
-        foreach (var operation in document.Paths.Values
-                     .Where(path => path.Operations is not null)
-                     .SelectMany(path => path.Operations!))
-        {
-            operation.Value.Security ??= [];
-            operation.Value.Security.Add(new OpenApiSecurityRequirement
+        document.Components.SecuritySchemes =
+            new Dictionary<string, IOpenApiSecurityScheme>
             {
-                [new OpenApiSecuritySchemeReference("Bearer", document)] = []
-            });
-        }
+                ["Bearer"] = new OpenApiSecurityScheme
+                {
+                    Type = SecuritySchemeType.Http,
+                    Scheme = "bearer",
+                    In = ParameterLocation.Header,
+                    BearerFormat = "JWT"
+                }
+            };
     }
 }

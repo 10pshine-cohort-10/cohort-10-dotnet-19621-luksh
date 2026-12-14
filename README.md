@@ -1,4 +1,3 @@
-
 # Task Management Tool
 
 A web-based task management system built with ASP.NET Core and React. Users register, log in and manage their tasks. Admins see every task and can create users.
@@ -31,9 +30,13 @@ A web-based task management system built with ASP.NET Core and React. Users regi
 
 ## Backend setup
 
-Run these commands from the repository root:
+Install the required .NET tools:
 
     dotnet tool install --global dotnet-ef
+    dotnet tool install --global dotnet-sonarscanner
+
+Run these commands from the repository root:
+
     cd backend/TaskManagement.Api
     dotnet user-secrets init
     dotnet user-secrets set "Jwt:Key" "<a random string of at least 32 characters>"
