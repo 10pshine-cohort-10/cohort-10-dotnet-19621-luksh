@@ -1,3 +1,4 @@
+
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import client from './client'
 import {
@@ -9,6 +10,8 @@ import {
   updateTaskStatus,
   deleteTask,
   getCategories,
+  exportTasks,
+  importTasks,
 } from './tasks'
 
 vi.mock('./client', () => ({
@@ -85,5 +88,34 @@ describe('Task API', () => {
     client.get.mockResolvedValue({ data: [{ id: 1, name: 'Work' }] })
     await expect(getCategories()).resolves.toEqual([{ id: 1, name: 'Work' }])
     expect(client.get).toHaveBeenCalledWith('/categories')
+  })
+
+  it('exports tasks as a blob', async () => {
+    const blob = new Blob(['Title\nTest Task'], { type: 'text/csv' })
+    client.get.mockResolvedValue({ data: blob })
+
+    await expect(exportTasks()).resolves.toBe(blob)
+
+    expect(client.get).toHaveBeenCalledWith('/tasks/export', {
+      responseType: 'blob',
+    })
+  })
+
+  it('imports a CSV file using FormData', async () => {
+    const file = new File(['Title\nTest Task'], 'tasks.csv', {
+      type: 'text/csv',
+    })
+    const result = { imported: 1, errors: [] }
+    client.post.mockResolvedValue({ data: result })
+
+    await expect(importTasks(file)).resolves.toEqual(result)
+
+    expect(client.post).toHaveBeenCalledWith(
+      '/tasks/import',
+      expect.any(FormData),
+    )
+
+    const formData = client.post.mock.calls[0][1]
+    expect(formData.get('file')).toBe(file)
   })
 })

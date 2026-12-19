@@ -1,0 +1,146 @@
+using System.Text;
+using TaskManagement.Api.Dtos;
+using TaskManagement.Api.Enums;
+using TaskManagement.Api.Services;
+
+namespace TaskManagement.Api.Tests;
+
+public class TaskCsvTests
+{
+    [Fact]
+    public void ToBytes_EscapesCommasQuotesAndNewLines()
+    {
+        var tasks = new[]
+        {
+            new TaskResponse
+            {
+                Title = "Task, One",
+                Description = "Description with \"quotes\"\nand newline",
+                Status = TaskItemStatus.Pending,
+                Priority = TaskPriority.High
+            }
+        };
+
+        var csv = Encoding.UTF8.GetString(TaskCsv.ToBytes(tasks));
+
+        Assert.Contains("\"Task, One\"", csv);
+        Assert.Contains("\"Description with \"\"quotes\"\"\nand newline\"", csv);
+    }
+
+    [Theory]
+    [InlineData("=1+1", "'=1+1")]
+    [InlineData("+SUM(A1:A2)", "'+SUM(A1:A2)")]
+    [InlineData("-10", "'-10")]
+    [InlineData("@SUM(A1)", "'@SUM(A1)")]
+    public void ToBytes_NeutralizesSpreadsheetFormulas(
+        string title,
+        string expected)
+    {
+        var tasks = new[]
+        {
+            new TaskResponse
+            {
+                Title = title,
+                Status = TaskItemStatus.Pending,
+                Priority = TaskPriority.Medium
+            }
+        };
+
+        var csv = Encoding.UTF8.GetString(TaskCsv.ToBytes(tasks));
+
+        Assert.Contains(expected, csv);
+    }
+
+    [Fact]
+    public void Parse_HandlesBomCaseInsensitiveHeadersAndBlankLines()
+    {
+        var csv = "\uFEFFtitle,DESCRIPTION,status,priority\n" +
+                  "Test Task,Test description,Pending,High\n" +
+                  "\n";
+
+        var result = TaskCsv.Parse(csv);
+
+        var row = Assert.Single(result);
+
+        Assert.Equal("Test Task", row.Title);
+        Assert.Equal("Test description", row.Description);
+        Assert.Equal("Pending", row.Status);
+        Assert.Equal("High", row.Priority);
+    }
+
+    [Fact]
+    public void Parse_ThrowsException_WhenCsvIsEmpty()
+    {
+        Assert.Throws<ArgumentException>(
+            () => TaskCsv.Parse(""));
+    }
+
+    [Fact]
+    public void Parse_ThrowsException_WhenTitleColumnIsMissing()
+    {
+        var csv = "Description,Status,Priority\n" +
+                  "Test description,Pending,High";
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => TaskCsv.Parse(csv));
+
+        Assert.Contains("Title", exception.Message);
+    }
+
+    [Fact]
+    public void Parse_ThrowsException_WhenQuotedFieldIsNotClosed()
+    {
+        var csv = "Title,Description\n" +
+                  "Test Task,\"Unclosed description";
+
+        Assert.Throws<ArgumentException>(
+            () => TaskCsv.Parse(csv));
+    }
+
+    [Fact]
+    public void Parse_ThrowsException_WhenRowsExceedMaximumLimit()
+    {
+        var csv = new StringBuilder();
+        csv.AppendLine("Title");
+
+        for (var i = 1; i <= TaskCsv.MaxRows + 1; i++)
+        {
+            csv.AppendLine($"Task {i}");
+        }
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => TaskCsv.Parse(csv.ToString()));
+
+        Assert.Contains(
+            TaskCsv.MaxRows.ToString(),
+            exception.Message);
+    }
+
+    [Fact]
+    public void ParseAndToBytes_PreserveTaskData()
+    {
+        var originalTasks = new[]
+        {
+            new TaskResponse
+            {
+                Title = "Task, One",
+                Description = "Description with \"quotes\"",
+                Status = TaskItemStatus.InProgress,
+                Priority = TaskPriority.High,
+                DueDate = new DateTime(2026, 12, 25)
+            }
+        };
+
+        var csv = Encoding.UTF8.GetString(
+            TaskCsv.ToBytes(originalTasks));
+
+        var importedRows = TaskCsv.Parse(csv);
+        var row = Assert.Single(importedRows);
+
+        Assert.Equal("Task, One", row.Title);
+        Assert.Equal("Description with \"quotes\"", row.Description);
+        Assert.Equal("InProgress", row.Status);
+        Assert.Equal("High", row.Priority);
+        Assert.Equal("2026-12-25", row.DueDate);
+    }
+}
