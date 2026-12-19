@@ -26,3 +26,13 @@ export const updateTaskStatus = (id, status) =>
 export const deleteTask = (id) => client.delete(`/tasks/${id}`)
 
 export const getCategories = () => client.get('/categories').then((response) => response.data)
+
+export const exportTasks = () =>
+  client.get('/tasks/export', { responseType: 'blob' }).then((response) => response.data)
+
+export const importTasks = (file) => {
+  const formData = new FormData()
+  formData.append('file', file)
+
+  return client.post('/tasks/import', formData).then((response) => response.data)
+}

@@ -23,4 +23,8 @@ public interface ITaskService
 
     Task<bool> DeleteAsync(int id, int userId, bool isPrivileged);
     Task<DashboardResponse> GetDashboardAsync(int userId, bool isPrivileged);
+
+    Task<TaskImportResult> ImportAsync(
+        IReadOnlyList<TaskImportRow> rows,
+        int userId);
 }

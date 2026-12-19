@@ -1,13 +1,26 @@
-
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import TaskListPage from './TaskListPage'
+import { exportTasks, importTasks } from '../api/tasks'
+
+const OriginalURL = globalThis.URL
 
 const mocks = vi.hoisted(() => ({
   useApi: vi.fn(),
   useAuth: vi.fn(),
+}))
+
+vi.mock('../api/tasks', () => ({
+  exportTasks: vi.fn(),
+  importTasks: vi.fn(),
+  getCategories: vi.fn(),
+  getTasks: vi.fn(),
+}))
+
+vi.mock('../api/errors', () => ({
+  getErrorMessage: (error) => error?.message || 'Something went wrong',
 }))
 
 vi.mock('../api/useApi', () => ({
@@ -81,6 +94,14 @@ describe('TaskListPage', () => {
     mocks.useApi.mockImplementation((fetcher, key) => {
       return key === 'categories' ? categoriesResult : tasksResult
     })
+
+    vi.stubGlobal(
+      'URL',
+      class extends OriginalURL {
+        static createObjectURL = vi.fn(() => 'blob:test-url')
+        static revokeObjectURL = vi.fn()
+      },
+    )
   })
 
   it('renders the page title and New task button', () => {
@@ -325,5 +346,80 @@ describe('TaskListPage', () => {
         '/tasks',
       )
     })
+  })
+
+  it('exports tasks and shows a success message', async () => {
+    const user = userEvent.setup()
+    const blob = new Blob(['Title\nTest task'], { type: 'text/csv' })
+    exportTasks.mockResolvedValue(blob)
+
+    renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }))
+
+    await waitFor(() => {
+      expect(exportTasks).toHaveBeenCalledOnce()
+      expect(
+        screen.getByText('Tasks exported successfully.'),
+      ).toBeInTheDocument()
+    })
+
+    expect(URL.createObjectURL).toHaveBeenCalledWith(blob)
+  })
+
+  it('shows an error when CSV export fails', async () => {
+    const user = userEvent.setup()
+    exportTasks.mockRejectedValue(new Error('Export failed'))
+
+    renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }))
+
+    expect(await screen.findByText('Export failed')).toBeInTheDocument()
+  })
+
+  it('imports a CSV file and shows the result', async () => {
+    const user = userEvent.setup()
+    const result = { imported: 2, errors: [] }
+    importTasks.mockResolvedValue(result)
+
+    renderPage()
+
+    const file = new File(['Title\nTest task'], 'tasks.csv', {
+      type: 'text/csv',
+    })
+
+    const fileInput = document.querySelector('input[type="file"]')
+    await user.upload(fileInput, file)
+
+    await waitFor(() => {
+      expect(importTasks).toHaveBeenCalledWith(file)
+      expect(
+        screen.getByText('2 task(s) imported successfully. 0 row(s) rejected.'),
+      ).toBeInTheDocument()
+    })
+  })
+
+  it('shows rejected rows after CSV import', async () => {
+    const user = userEvent.setup()
+    importTasks.mockResolvedValue({
+      imported: 1,
+      errors: [{ row: 3, message: 'Title is required.' }],
+    })
+
+    renderPage()
+
+    const file = new File(['Title\nTest task'], 'tasks.csv', {
+      type: 'text/csv',
+    })
+
+    const fileInput = document.querySelector('input[type="file"]')
+    await user.upload(fileInput, file)
+
+    expect(
+      await screen.findByText('1 task(s) imported successfully. 1 row(s) rejected.'),
+    ).toBeInTheDocument()
+
+    expect(screen.getByText(/Row 3: Title is required\./i)).toBeInTheDocument()
   })
 })

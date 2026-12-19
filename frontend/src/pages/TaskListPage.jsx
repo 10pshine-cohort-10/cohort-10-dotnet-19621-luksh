@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   Alert,
   Box,
@@ -17,7 +17,13 @@ import {
   Typography,
 } from '@mui/material'
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom'
-import { getCategories, getTasks } from '../api/tasks'
+import {
+  exportTasks,
+  getCategories,
+  getTasks,
+  importTasks,
+} from '../api/tasks'
+import { getErrorMessage } from '../api/errors'
 import { useApi } from '../api/useApi'
 import { useAuth } from '../auth/AuthContext'
 import { PriorityChip, StatusChip } from '../components/TaskChips'
@@ -66,6 +72,12 @@ export default function TaskListPage() {
   const { isAdmin } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
 
+  const fileInputRef = useRef(null)
+  const [refreshCount, setRefreshCount] = useState(0)
+  const [exporting, setExporting] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [transferMessage, setTransferMessage] = useState(null)
+
   const rawStatus = searchParams.get('status') ?? ''
   const rawPriority = searchParams.get('priority') ?? ''
   const rawCategory = searchParams.get('categoryId') ?? ''
@@ -80,8 +92,9 @@ export default function TaskListPage() {
 
   const tasks = useApi(
     () => getTasks(filters),
-    `tasks:${filters.status}|${filters.priority}|${filters.categoryId}|${filters.search}`,
+    `tasks:${filters.status}|${filters.priority}|${filters.categoryId}|${filters.search}|${refreshCount}`,
   )
+
   const categories = useApi(getCategories, 'categories')
 
   const handleFilterChange = (field) => (event) => {
@@ -112,22 +125,150 @@ export default function TaskListPage() {
     setSearchParams({}, { replace: true })
   }
 
+  const handleExport = async () => {
+    setExporting(true)
+    setTransferMessage(null)
+
+    try {
+      const blob = await exportTasks()
+      const url = window.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+
+      link.href = url
+      link.download = 'tasks.csv'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+
+      setTransferMessage({
+        severity: 'success',
+        message: 'Tasks exported successfully.',
+      })
+    } catch (error) {
+      setTransferMessage({
+        severity: 'error',
+        message: getErrorMessage(error),
+      })
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const handleImport = async (event) => {
+    const file = event.target.files?.[0]
+
+    event.target.value = ''
+
+    if (!file) return
+
+    setImporting(true)
+    setTransferMessage(null)
+
+    try {
+      const result = await importTasks(file)
+
+      setRefreshCount((count) => count + 1)
+
+      setTransferMessage({
+        severity: result.errors?.length ? 'warning' : 'success',
+        message: `${result.imported} task(s) imported successfully. ${
+          result.errors?.length ?? 0
+        } row(s) rejected.`,
+        errors: result.errors ?? [],
+      })
+    } catch (error) {
+      setTransferMessage({
+        severity: 'error',
+        message: getErrorMessage(error),
+      })
+    } finally {
+      setImporting(false)
+    }
+  }
+
   const hasFilters = Boolean(
     filters.status || filters.priority || filters.categoryId || filters.search,
   )
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+      <Box
+        sx={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 2,
+          mb: 3,
+        }}
+      >
         <Typography variant="h5" component="h1">
           Tasks
         </Typography>
-        <Button variant="contained" onClick={() => navigate('/tasks/new')}>
-          New task
-        </Button>
+
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+          <Button
+            variant="outlined"
+            onClick={handleExport}
+            disabled={exporting || importing}
+          >
+            {exporting ? 'Exporting...' : 'Export CSV'}
+          </Button>
+
+          <Button
+            variant="outlined"
+            component="label"
+            disabled={importing || exporting}
+          >
+            {importing ? 'Importing...' : 'Import CSV'}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              hidden
+              onChange={handleImport}
+            />
+          </Button>
+
+          <Button
+            variant="contained"
+            onClick={() => navigate('/tasks/new')}
+          >
+            New task
+          </Button>
+        </Box>
       </Box>
 
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 3, alignItems: 'center' }}>
+      {transferMessage && (
+        <Alert
+          severity={transferMessage.severity}
+          sx={{ mb: 2 }}
+          onClose={() => setTransferMessage(null)}
+        >
+          {transferMessage.message}
+
+          {transferMessage.errors?.length > 0 && (
+            <Box component="ul" sx={{ mt: 1, mb: 0 }}>
+              {transferMessage.errors.map((error, index) => (
+                <li key={`${error.row}-${index}`}>
+                  Row {error.row}: {error.message}
+                </li>
+              ))}
+            </Box>
+          )}
+        </Alert>
+      )}
+
+      <Box
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 2,
+          mb: 3,
+          alignItems: 'center',
+        }}
+      >
         <TaskSearchForm
           key={rawSearch}
           initialValue={rawSearch}
@@ -183,7 +324,9 @@ export default function TaskListPage() {
           ))}
         </TextField>
 
-        {hasFilters && <Button onClick={clearFilters}>Clear filters</Button>}
+        {hasFilters && (
+          <Button onClick={clearFilters}>Clear filters</Button>
+        )}
       </Box>
 
       {categories.error && (
@@ -200,13 +343,19 @@ export default function TaskListPage() {
           severity="info"
           action={
             !hasFilters && (
-              <Button color="inherit" size="small" onClick={() => navigate('/tasks/new')}>
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => navigate('/tasks/new')}
+              >
                 Create task
               </Button>
             )
           }
         >
-          {hasFilters ? 'No tasks match the selected filters.' : 'You have no tasks yet.'}
+          {hasFilters
+            ? 'No tasks match the selected filters.'
+            : 'You have no tasks yet.'}
         </Alert>
       )}
 
@@ -223,23 +372,37 @@ export default function TaskListPage() {
                 {isAdmin && <TableCell>Assigned to</TableCell>}
               </TableRow>
             </TableHead>
+
             <TableBody>
               {tasks.data.map((task) => (
                 <TableRow key={task.id} hover>
                   <TableCell>
-                    <Link component={RouterLink} to={`/tasks/${task.id}`} underline="hover">
+                    <Link
+                      component={RouterLink}
+                      to={`/tasks/${task.id}`}
+                      underline="hover"
+                    >
                       {task.title}
                     </Link>
                   </TableCell>
+
                   <TableCell>{task.categoryName ?? '-'}</TableCell>
+
                   <TableCell>
                     <PriorityChip priority={task.priority} />
                   </TableCell>
+
                   <TableCell>
                     <StatusChip status={task.status} />
                   </TableCell>
+
                   <TableCell>{formatDate(task.dueDate)}</TableCell>
-                  {isAdmin && <TableCell>{task.assignedToUserName ?? '-'}</TableCell>}
+
+                  {isAdmin && (
+                    <TableCell>
+                      {task.assignedToUserName ?? '-'}
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>

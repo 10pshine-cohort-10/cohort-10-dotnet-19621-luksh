@@ -1,3 +1,4 @@
+
 # Task Management Tool
 
 A web-based task management system built with ASP.NET Core and React. Users register, log in and manage their tasks. Admins see every task and can create users.
@@ -19,6 +20,11 @@ A web-based task management system built with ASP.NET Core and React. Users regi
 - Task list filters (status, priority, category)
 - Search tasks by title or description
 - Change a task's status with a dedicated endpoint, without touching its other fields
+- Export tasks to CSV format
+- Import tasks from CSV files with row-level validation and error reporting
+- CSV support for quoted fields, commas, quotes and multiline values
+- CSV formula injection protection during export
+- CSV import limited to 500 data rows and a maximum upload size of 1 MB
 - Admin screen to list users and create new users or admins
 - Default admin seeded from configuration
 
@@ -68,6 +74,33 @@ Frontend:
     npm install
     npm run test:run
 
+## CSV export and import
+
+The task list provides **Export CSV** and **Import CSV** actions.
+
+### Export
+
+- Downloads the accessible tasks as `tasks.csv`.
+- CSV includes title, description, status, priority, due date, category and assigned user.
+- Export respects the user's task visibility permissions.
+
+### Import
+
+- Select a `.csv` file using the Import CSV action.
+- The CSV must contain a `Title` column.
+- Supported optional columns: `Description`, `Status`, `Priority`, `DueDate` and `Category`.
+- Due dates must use `yyyy-MM-dd` format.
+- Status, priority and category values are validated.
+- Valid rows are imported; invalid rows are reported with their row numbers.
+- Maximum file size: 1 MB.
+- Maximum data rows: 500.
+
+Example CSV:
+
+    Title,Description,Status,Priority,DueDate,Category
+    Complete report,Prepare monthly report,Pending,High,2026-12-25,Work
+    Review tasks,Check assigned tasks,InProgress,Medium,2026-12-28,Personal
+
 ## Code quality (SonarQube)
 
 Run a local SonarQube Community Build at `http://localhost:9000`. Create the projects `task-management-backend` and `task-management-frontend`, then generate a token.
@@ -102,6 +135,8 @@ Use the Authorize button to paste a JWT from `POST /api/auth/login`.
 | GET, PUT, DELETE | `/api/tasks/{id}` | Authenticated (own tasks, or any for admins) |
 | PATCH | `/api/tasks/{id}/status` | Authenticated (own tasks, or any for admins) |
 | GET | `/api/tasks/dashboard` | Authenticated |
+| GET | `/api/tasks/export` | Authenticated |
+| POST | `/api/tasks/import` | Authenticated (CSV file upload) |
 | GET | `/api/categories` | Authenticated |
 | POST | `/api/categories` | Admin |
 | GET, POST | `/api/admin/users` | Admin |
