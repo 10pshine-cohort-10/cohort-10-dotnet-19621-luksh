@@ -18,7 +18,11 @@ public class TaskServiceImportValidationTests : IDisposable
             NullLogger<TaskService>.Instance);
     }
 
-    public void Dispose() => _db.Dispose();
+    public void Dispose()
+    {
+        _db.Dispose();
+        GC.SuppressFinalize(this);
+    }
 
     [Fact]
     public async Task Import_CommaSeparatedStatus_ReturnsErrorAndSkipsRow()
