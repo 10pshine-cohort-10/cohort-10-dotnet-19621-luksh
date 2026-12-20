@@ -1,4 +1,3 @@
-
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using TaskManagement.Api.Data;
@@ -372,7 +371,8 @@ public class TaskService : ITaskService
             return null;
         }
 
-        if (!Enum.TryParse(value, true, out status) ||
+        if (value.Contains(',') ||
+            !Enum.TryParse(value, true, out status) ||
             !Enum.IsDefined(status))
         {
             return "Invalid status.";
@@ -392,7 +392,8 @@ public class TaskService : ITaskService
             return null;
         }
 
-        if (!Enum.TryParse(value, true, out priority) ||
+        if (value.Contains(',') ||
+            !Enum.TryParse(value, true, out priority) ||
             !Enum.IsDefined(priority))
         {
             return "Invalid priority.";

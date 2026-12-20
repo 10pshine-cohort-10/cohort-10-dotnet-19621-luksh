@@ -1,3 +1,5 @@
+
+using System.Globalization;
 using System.Text;
 using TaskManagement.Api.Dtos;
 using TaskManagement.Api.Enums;
@@ -7,6 +9,13 @@ namespace TaskManagement.Api.Tests;
 
 public class TaskCsvTests
 {
+    [Fact]
+    public void ToBytes_ThrowsArgumentNullException_WhenTasksIsNull()
+    {
+        Assert.Throws<ArgumentNullException>(
+            () => TaskCsv.ToBytes(null!));
+    }
+
     [Fact]
     public void ToBytes_EscapesCommasQuotesAndNewLines()
     {
@@ -49,6 +58,65 @@ public class TaskCsvTests
         var csv = Encoding.UTF8.GetString(TaskCsv.ToBytes(tasks));
 
         Assert.Contains(expected, csv);
+    }
+
+    [Theory]
+    [InlineData("=1+1")]
+    [InlineData("+SUM(A1:A2)")]
+    [InlineData("-10")]
+    [InlineData("@SUM(A1)")]
+    [InlineData("'=1+1")]
+    [InlineData("'Normal title")]
+    public void ParseAndToBytes_PreserveFormulaRelatedTitleValues(
+        string title)
+    {
+        var tasks = new[]
+        {
+            new TaskResponse
+            {
+                Title = title,
+                Status = TaskItemStatus.Pending,
+                Priority = TaskPriority.Medium
+            }
+        };
+
+        var csv = Encoding.UTF8.GetString(TaskCsv.ToBytes(tasks));
+        var importedRows = TaskCsv.Parse(csv);
+        var row = Assert.Single(importedRows);
+
+        Assert.Equal(title, row.Title);
+    }
+
+    [Fact]
+    public void ToBytes_UsesInvariantCultureForDueDate()
+    {
+        var originalCulture = CultureInfo.CurrentCulture;
+
+        try
+        {
+            CultureInfo.CurrentCulture =
+                CultureInfo.GetCultureInfo("th-TH");
+
+            var tasks = new[]
+            {
+                new TaskResponse
+                {
+                    Title = "Date Test",
+                    Status = TaskItemStatus.Pending,
+                    Priority = TaskPriority.Medium,
+                    DueDate = new DateTime(2026, 12, 25)
+                }
+            };
+
+            var csv = Encoding.UTF8.GetString(TaskCsv.ToBytes(tasks));
+
+            Assert.Contains("2026-12-25", csv);
+            Assert.DoesNotContain("2569-12-25", csv);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
     }
 
     [Fact]

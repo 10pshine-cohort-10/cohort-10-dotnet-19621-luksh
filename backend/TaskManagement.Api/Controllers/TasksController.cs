@@ -1,8 +1,8 @@
-
 using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 using TaskManagement.Api.Dtos;
 using TaskManagement.Api.Enums;
 using TaskManagement.Api.Services;
@@ -16,6 +16,7 @@ public class TasksController : ControllerBase
 {
     private const int MaxSearchLength = 100;
     private const long MaxImportBytes = 1_048_576;
+    private const long MaxImportRequestBytes = MaxImportBytes + (64 * 1024);
 
     private readonly ITaskService _taskService;
 
@@ -83,6 +84,8 @@ public class TasksController : ControllerBase
 
     [HttpPost("import")]
     [Consumes("multipart/form-data")]
+    [RequestSizeLimit(MaxImportRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxImportBytes)]
     public async Task<IActionResult> Import([FromForm] IFormFile? file)
     {
         if (!TryGetUserId(out var userId))

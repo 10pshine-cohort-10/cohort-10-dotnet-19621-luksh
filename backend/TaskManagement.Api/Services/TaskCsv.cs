@@ -1,4 +1,4 @@
-
+using System.Globalization;
 using System.Text;
 using TaskManagement.Api.Dtos;
 
@@ -21,6 +21,8 @@ public static class TaskCsv
 
     public static byte[] ToBytes(IEnumerable<TaskResponse> tasks)
     {
+        ArgumentNullException.ThrowIfNull(tasks);
+
         var csv = new StringBuilder();
         csv.AppendLine(string.Join(",", Headers));
 
@@ -32,7 +34,9 @@ public static class TaskCsv
                 task.Description ?? "",
                 task.Status.ToString(),
                 task.Priority.ToString(),
-                task.DueDate?.ToString("yyyy-MM-dd") ?? "",
+                task.DueDate?.ToString(
+                    "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture) ?? "",
                 task.CategoryName ?? "",
                 task.AssignedToUserName ?? ""
             };
@@ -119,7 +123,7 @@ public static class TaskCsv
         int rowNumber)
     {
         var title = titleIndex < record.Count
-            ? record[titleIndex].Trim()
+            ? UnescapeProtectedValue(record[titleIndex].Trim())
             : "";
 
         return new TaskImportRow(
@@ -143,16 +147,17 @@ public static class TaskCsv
             return null;
         }
 
-        return record[index].Trim();
+        return UnescapeProtectedValue(record[index].Trim());
     }
 
     private static string Escape(string? value)
     {
         value ??= "";
 
-        // Prevent spreadsheet formula injection.
+        // Escape leading apostrophes as well as formula characters
+        // so the export protection can be reversed during import.
         if (value.Length > 0 &&
-            value[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
+            (value[0] == '\'' || IsFormulaCharacter(value[0])))
         {
             value = "'" + value;
         }
@@ -166,6 +171,23 @@ public static class TaskCsv
         }
 
         return value;
+    }
+
+    private static string UnescapeProtectedValue(string value)
+    {
+        if (value.Length > 1 &&
+            value[0] == '\'' &&
+            (value[1] == '\'' || IsFormulaCharacter(value[1])))
+        {
+            return value[1..];
+        }
+
+        return value;
+    }
+
+    private static bool IsFormulaCharacter(char character)
+    {
+        return character is '=' or '+' or '-' or '@' or '\t' or '\r';
     }
 
     private static List<List<string>> ParseRecords(string content)
@@ -271,6 +293,21 @@ public static class TaskCsv
 
     private static void AddRecord(CsvParserState parser)
     {
+        var isBlank = parser.Record.All(string.IsNullOrWhiteSpace);
+
+        // The first record contains headers, not task data.
+        if (parser.Records.Count > 0 && !isBlank)
+        {
+            if (parser.DataRowCount >= MaxRows)
+            {
+                throw new ArgumentException(
+                    $"CSV cannot contain more than {MaxRows} data rows.");
+            }
+
+            parser.DataRowCount++;
+        }
+
+        // Keep blank records to preserve physical CSV row numbers.
         parser.Records.Add(parser.Record);
         parser.Record = [];
     }
@@ -290,5 +327,6 @@ public static class TaskCsv
         public List<string> Record { get; set; } = [];
         public StringBuilder Field { get; } = new();
         public bool InQuotes { get; set; }
+        public int DataRowCount { get; set; }
     }
 }
