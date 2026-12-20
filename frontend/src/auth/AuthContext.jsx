@@ -1,5 +1,12 @@
-
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import client, { TOKEN_KEY, tokenStorage } from '../api/client'
 
 const USER_KEY = 'user'
@@ -38,7 +45,6 @@ export function AuthProvider({ children }) {
   }, [])
 
   useEffect(() => {
-    // Synchronize this tab when another tab changes authentication.
     const handleStorage = (event) => {
       if (event.key === null || event.key === TOKEN_KEY || event.key === USER_KEY) {
         updateSession(readStoredSession())
@@ -51,7 +57,12 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const { data } = await client.post('/auth/login', { email, password })
-    const profile = { id: data.userId, name: data.name, email: data.email, role: data.role }
+    const profile = {
+      id: data.userId,
+      name: data.name,
+      email: data.email,
+      role: data.role,
+    }
 
     try {
       tokenStorage.set(data.token)
@@ -80,6 +91,7 @@ export function AuthProvider({ children }) {
   const value = useMemo(
     () => ({
       user: session.user,
+      token: session.token,
       sessionVersion,
       isAuthenticated: Boolean(session.user && session.token),
       isAdmin: session.user?.role === 'Admin',
@@ -96,8 +108,10 @@ export function AuthProvider({ children }) {
 // eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const context = useContext(AuthContext)
+
   if (!context) {
     throw new Error('useAuth must be used within AuthProvider')
   }
+
   return context
 }

@@ -8,6 +8,9 @@ public static class TaskCsv
 {
     public const int MaxRows = 500;
 
+    private const string ExportTitleHeader =
+        "Title [TaskManagement CSV v1]";
+
     private static readonly string[] Headers =
     [
         "Title",
@@ -24,7 +27,10 @@ public static class TaskCsv
         ArgumentNullException.ThrowIfNull(tasks);
 
         var csv = new StringBuilder();
-        csv.AppendLine(string.Join(",", Headers));
+        var exportHeaders = Headers.ToArray();
+        exportHeaders[0] = ExportTitleHeader;
+
+        csv.AppendLine(string.Join(",", exportHeaders));
 
         foreach (var task in tasks)
         {
@@ -56,11 +62,23 @@ public static class TaskCsv
 
         content = content.TrimStart('\uFEFF');
 
-        var records = ParseRecords(content);
+        var records = ParseRecords(content, out var rowNumbers);
 
         if (records.Count == 0)
         {
             throw new ArgumentException("CSV file is empty.");
+        }
+
+        var isApplicationExport =
+            records[0].Count > 0 &&
+            string.Equals(
+                records[0][0].Trim(),
+                ExportTitleHeader,
+                StringComparison.Ordinal);
+
+        if (isApplicationExport)
+        {
+            records[0][0] = "Title";
         }
 
         var headers = BuildHeaders(records[0]);
@@ -70,7 +88,12 @@ public static class TaskCsv
             throw new ArgumentException("CSV must contain a Title column.");
         }
 
-        return BuildRows(records, headers, titleIndex);
+        return BuildRows(
+            records,
+            rowNumbers,
+            headers,
+            titleIndex,
+            isApplicationExport);
     }
 
     private static Dictionary<string, int> BuildHeaders(
@@ -90,8 +113,10 @@ public static class TaskCsv
 
     private static List<TaskImportRow> BuildRows(
         List<List<string>> records,
+        List<int> rowNumbers,
         Dictionary<string, int> headers,
-        int titleIndex)
+        int titleIndex,
+        bool isApplicationExport)
     {
         var rows = new List<TaskImportRow>();
 
@@ -99,18 +124,12 @@ public static class TaskCsv
         {
             var record = records[i];
 
-            if (record.All(string.IsNullOrWhiteSpace))
-            {
-                continue;
-            }
-
-            if (rows.Count >= MaxRows)
-            {
-                throw new ArgumentException(
-                    $"CSV cannot contain more than {MaxRows} data rows.");
-            }
-
-            rows.Add(CreateImportRow(record, headers, titleIndex, i + 1));
+            rows.Add(CreateImportRow(
+                record,
+                headers,
+                titleIndex,
+                rowNumbers[i],
+                isApplicationExport));
         }
 
         return rows;
@@ -120,26 +139,38 @@ public static class TaskCsv
         List<string> record,
         Dictionary<string, int> headers,
         int titleIndex,
-        int rowNumber)
+        int rowNumber,
+        bool isApplicationExport)
     {
         var title = titleIndex < record.Count
-            ? UnescapeProtectedValue(record[titleIndex].Trim())
+            ? record[titleIndex].Trim()
             : "";
+
+        if (isApplicationExport)
+        {
+            title = UnescapeProtectedValue(title);
+        }
 
         return new TaskImportRow(
             RowNumber: rowNumber,
             Title: title,
-            Description: GetValue(record, headers, "Description"),
-            Status: GetValue(record, headers, "Status"),
-            Priority: GetValue(record, headers, "Priority"),
-            DueDate: GetValue(record, headers, "DueDate"),
-            Category: GetValue(record, headers, "Category"));
+            Description: GetValue(
+                record, headers, "Description", isApplicationExport),
+            Status: GetValue(
+                record, headers, "Status", isApplicationExport),
+            Priority: GetValue(
+                record, headers, "Priority", isApplicationExport),
+            DueDate: GetValue(
+                record, headers, "DueDate", isApplicationExport),
+            Category: GetValue(
+                record, headers, "Category", isApplicationExport));
     }
 
     private static string? GetValue(
         List<string> record,
         Dictionary<string, int> headers,
-        string name)
+        string name,
+        bool isApplicationExport)
     {
         if (!headers.TryGetValue(name, out var index) ||
             index >= record.Count)
@@ -147,15 +178,17 @@ public static class TaskCsv
             return null;
         }
 
-        return UnescapeProtectedValue(record[index].Trim());
+        var value = record[index].Trim();
+
+        return isApplicationExport
+            ? UnescapeProtectedValue(value)
+            : value;
     }
 
     private static string Escape(string? value)
     {
         value ??= "";
 
-        // Escape leading apostrophes as well as formula characters
-        // so the export protection can be reversed during import.
         if (value.Length > 0 &&
             (value[0] == '\'' || IsFormulaCharacter(value[0])))
         {
@@ -190,14 +223,14 @@ public static class TaskCsv
         return character is '=' or '+' or '-' or '@' or '\t' or '\r';
     }
 
-    private static List<List<string>> ParseRecords(string content)
+    private static List<List<string>> ParseRecords(
+        string content,
+        out List<int> rowNumbers)
     {
         var parser = new CsvParserState();
 
         for (var i = 0; i < content.Length; i++)
         {
-            var current = content[i];
-
             if (parser.InQuotes)
             {
                 ProcessQuotedCharacter(content, ref i, parser);
@@ -216,6 +249,7 @@ public static class TaskCsv
 
         AddFinalRecord(parser);
 
+        rowNumbers = parser.RowNumbers;
         return parser.Records;
     }
 
@@ -224,9 +258,27 @@ public static class TaskCsv
         ref int index,
         CsvParserState parser)
     {
-        if (content[index] != '"')
+        var current = content[index];
+
+        if (current is '\r' or '\n')
         {
-            parser.Field.Append(content[index]);
+            parser.Field.Append(current);
+
+            if (current == '\r' &&
+                index + 1 < content.Length &&
+                content[index + 1] == '\n')
+            {
+                parser.Field.Append('\n');
+                index++;
+            }
+
+            parser.PhysicalLineNumber++;
+            return;
+        }
+
+        if (current != '"')
+        {
+            parser.Field.Append(current);
             return;
         }
 
@@ -283,6 +335,9 @@ public static class TaskCsv
 
         AddField(parser);
         AddRecord(parser);
+
+        parser.PhysicalLineNumber++;
+        parser.RecordStartLine = parser.PhysicalLineNumber;
     }
 
     private static void AddField(CsvParserState parser)
@@ -294,21 +349,26 @@ public static class TaskCsv
     private static void AddRecord(CsvParserState parser)
     {
         var isBlank = parser.Record.All(string.IsNullOrWhiteSpace);
+        var isHeader = parser.Records.Count == 0;
 
-        // The first record contains headers, not task data.
-        if (parser.Records.Count > 0 && !isBlank)
+        if (isHeader || !isBlank)
         {
-            if (parser.DataRowCount >= MaxRows)
+            if (!isHeader)
             {
-                throw new ArgumentException(
-                    $"CSV cannot contain more than {MaxRows} data rows.");
+                if (parser.DataRowCount >= MaxRows)
+                {
+                    throw new ArgumentException(
+                        $"CSV cannot contain more than {MaxRows} data rows.");
+                }
+
+                parser.DataRowCount++;
             }
 
-            parser.DataRowCount++;
+            parser.Records.Add(parser.Record);
+            parser.RowNumbers.Add(parser.RecordStartLine);
         }
 
-        // Keep blank records to preserve physical CSV row numbers.
-        parser.Records.Add(parser.Record);
+        // Discard blank records to avoid unnecessary memory usage.
         parser.Record = [];
     }
 
@@ -324,9 +384,12 @@ public static class TaskCsv
     private sealed class CsvParserState
     {
         public List<List<string>> Records { get; } = [];
+        public List<int> RowNumbers { get; } = [];
         public List<string> Record { get; set; } = [];
         public StringBuilder Field { get; } = new();
         public bool InQuotes { get; set; }
         public int DataRowCount { get; set; }
+        public int PhysicalLineNumber { get; set; } = 1;
+        public int RecordStartLine { get; set; } = 1;
     }
 }

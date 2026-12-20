@@ -1,4 +1,3 @@
-
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import client from './client'
 import {
@@ -101,21 +100,48 @@ describe('Task API', () => {
     })
   })
 
-  it('imports a CSV file using FormData', async () => {
+  it('imports a CSV file with the captured session token', async () => {
     const file = new File(['Title\nTest Task'], 'tasks.csv', {
       type: 'text/csv',
     })
+    const token = 'captured-session-token'
     const result = { imported: 1, errors: [] }
+
     client.post.mockResolvedValue({ data: result })
 
-    await expect(importTasks(file)).resolves.toEqual(result)
+    await expect(importTasks(file, token)).resolves.toEqual(result)
 
     expect(client.post).toHaveBeenCalledWith(
       '/tasks/import',
       expect.any(FormData),
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      },
     )
 
     const formData = client.post.mock.calls[0][1]
     expect(formData.get('file')).toBe(file)
+  })
+
+  it('does not attach an authorization token when no token is provided', async () => {
+    const file = new File(['Title\nTest Task'], 'tasks.csv', {
+      type: 'text/csv',
+    })
+
+    client.post.mockResolvedValue({ data: { imported: 1, errors: [] } })
+
+    await importTasks(file, null)
+
+    expect(client.post).toHaveBeenCalledWith(
+      '/tasks/import',
+      expect.any(FormData),
+      {
+        headers: {
+          Authorization: null,
+        },
+      },
+    )
   })
 })

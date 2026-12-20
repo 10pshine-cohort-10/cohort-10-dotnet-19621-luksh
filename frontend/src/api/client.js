@@ -13,17 +13,23 @@ export const tokenStorage = {
 const client = axios.create({ baseURL: '/api', timeout: REQUEST_TIMEOUT_MS })
 
 client.interceptors.request.use((config) => {
-  const token = tokenStorage.get()
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
+  // Keep an explicitly supplied token unchanged.
+  // This is important for operations that capture their session token
+  // before Axios starts processing the request.
+  if (config.headers?.Authorization === undefined) {
+    const token = tokenStorage.get()
+
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`
+    }
   }
+
   return config
 })
 
 client.interceptors.response.use(
   (response) => response,
   (error) => {
-    // Handle null or undefined rejection values safely.
     if (error == null) {
       return Promise.reject(error)
     }

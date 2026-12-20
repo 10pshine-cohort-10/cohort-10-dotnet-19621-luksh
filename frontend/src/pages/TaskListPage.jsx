@@ -69,7 +69,7 @@ function TaskSearchForm({ initialValue, onSearch }) {
 
 export default function TaskListPage() {
   const navigate = useNavigate()
-  const { isAdmin } = useAuth()
+  const { isAdmin, token } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
 
   const fileInputRef = useRef(null)
@@ -166,7 +166,15 @@ export default function TaskListPage() {
     setTransferMessage(null)
 
     try {
-      const result = await importTasks(file)
+      if (!token) {
+        setTransferMessage({
+          severity: 'error',
+          message: 'Your session has expired. Please log in again.',
+        })
+        return
+      }
+
+      const result = await importTasks(file, token)
 
       setRefreshCount((count) => count + 1)
 

@@ -1,4 +1,3 @@
-
 using System.Globalization;
 using System.Text;
 using TaskManagement.Api.Dtos;
@@ -85,6 +84,52 @@ public class TaskCsvTests
         var row = Assert.Single(importedRows);
 
         Assert.Equal(title, row.Title);
+    }
+
+    [Fact]
+    public void Parse_PreservesLeadingApostrophesInExternalCsv()
+    {
+        var csv =
+            "Title,Description,Category\n" +
+            "'=1+1,'+SUM(A1:A2),'@Category";
+
+        var result = TaskCsv.Parse(csv);
+        var row = Assert.Single(result);
+
+        Assert.Equal("'=1+1", row.Title);
+        Assert.Equal("'+SUM(A1:A2)", row.Description);
+        Assert.Equal("'@Category", row.Category);
+    }
+
+    [Fact]
+    public void Parse_PreservesPhysicalRowNumbersAfterBlankLines()
+    {
+        var csv =
+            "Title\n" +
+            "First Task\n" +
+            "\n" +
+            "\n" +
+            "Fifth Line Task";
+
+        var result = TaskCsv.Parse(csv);
+
+        Assert.Equal(2, result[0].RowNumber);
+        Assert.Equal(5, result[1].RowNumber);
+    }
+
+    [Fact]
+    public void Parse_PreservesPhysicalRowNumbersAfterMultilineFields()
+    {
+        var csv =
+            "Title,Description\n" +
+            "First Task,\"Line one\n" +
+            "Line two\"\n" +
+            "Third Task,Description";
+
+        var result = TaskCsv.Parse(csv);
+
+        Assert.Equal(2, result[0].RowNumber);
+        Assert.Equal(4, result[1].RowNumber);
     }
 
     [Fact]

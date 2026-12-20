@@ -6,6 +6,7 @@ import TaskListPage from './TaskListPage'
 import { exportTasks, importTasks } from '../api/tasks'
 
 const OriginalURL = globalThis.URL
+const TEST_SESSION_TOKEN = 'test-session-token'
 
 const mocks = vi.hoisted(() => ({
   useApi: vi.fn(),
@@ -89,7 +90,10 @@ describe('TaskListPage', () => {
       error: null,
     }
 
-    mocks.useAuth.mockReturnValue({ isAdmin: false })
+    mocks.useAuth.mockReturnValue({
+      isAdmin: false,
+      token: TEST_SESSION_TOKEN,
+    })
 
     mocks.useApi.mockImplementation((fetcher, key) => {
       return key === 'categories' ? categoriesResult : tasksResult
@@ -211,7 +215,10 @@ describe('TaskListPage', () => {
   })
 
   it('shows the Assigned to column for an admin', () => {
-    mocks.useAuth.mockReturnValue({ isAdmin: true })
+    mocks.useAuth.mockReturnValue({
+      isAdmin: true,
+      token: TEST_SESSION_TOKEN,
+    })
 
     renderPage()
 
@@ -393,7 +400,7 @@ describe('TaskListPage', () => {
     await user.upload(fileInput, file)
 
     await waitFor(() => {
-      expect(importTasks).toHaveBeenCalledWith(file)
+      expect(importTasks).toHaveBeenCalledWith(file, TEST_SESSION_TOKEN)
       expect(
         screen.getByText('2 task(s) imported successfully. 0 row(s) rejected.'),
       ).toBeInTheDocument()
@@ -420,6 +427,7 @@ describe('TaskListPage', () => {
       await screen.findByText('1 task(s) imported successfully. 1 row(s) rejected.'),
     ).toBeInTheDocument()
 
+    expect(importTasks).toHaveBeenCalledWith(file, TEST_SESSION_TOKEN)
     expect(screen.getByText(/Row 3: Title is required\./i)).toBeInTheDocument()
   })
 })
