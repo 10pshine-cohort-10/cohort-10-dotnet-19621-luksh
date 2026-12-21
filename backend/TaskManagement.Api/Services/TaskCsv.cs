@@ -294,6 +294,7 @@ public static class TaskCsv
         }
 
         parser.InQuotes = false;
+        parser.QuoteClosed = true;
     }
 
     private static void ProcessUnquotedCharacter(
@@ -302,6 +303,14 @@ public static class TaskCsv
         CsvParserState parser)
     {
         var current = content[index];
+
+        if (parser.QuoteClosed &&
+            current is not (',' or '\r' or '\n'))
+        {
+            throw new ArgumentException(
+                $"CSV row {parser.RecordStartLine} contains characters " +
+                "after a closing quote.");
+        }
 
         if (current == '"' && parser.Field.Length == 0)
         {
@@ -354,6 +363,7 @@ public static class TaskCsv
 
         parser.Record.Add(parser.Field.ToString());
         parser.Field.Clear();
+        parser.QuoteClosed = false;
     }
 
     private static void AddRecord(CsvParserState parser)
@@ -398,6 +408,7 @@ public static class TaskCsv
         public List<string> Record { get; set; } = [];
         public StringBuilder Field { get; } = new();
         public bool InQuotes { get; set; }
+        public bool QuoteClosed { get; set; }
         public int DataRowCount { get; set; }
         public int PhysicalLineNumber { get; set; } = 1;
         public int RecordStartLine { get; set; } = 1;

@@ -1,21 +1,75 @@
 import axios from 'axios'
 
 export const TOKEN_KEY = 'token'
+export const SESSION_KEY = 'session'
+
 const USER_KEY = 'user'
 const REQUEST_TIMEOUT_MS = 15000
 
-export const tokenStorage = {
-  get: () => localStorage.getItem(TOKEN_KEY),
-  set: (token) => localStorage.setItem(TOKEN_KEY, token),
-  clear: () => localStorage.removeItem(TOKEN_KEY),
+function readSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
 }
 
-const client = axios.create({ baseURL: '/api', timeout: REQUEST_TIMEOUT_MS })
+export const tokenStorage = {
+  get: () => {
+    const session = readSession()
+    return session ? session.token ?? null : localStorage.getItem(TOKEN_KEY)
+  },
+
+  getUser: () => {
+    const session = readSession()
+
+    if (session) {
+      return session.user ?? null
+    }
+
+    try {
+      const raw = localStorage.getItem(USER_KEY)
+      return raw ? JSON.parse(raw) : null
+    } catch {
+      return null
+    }
+  },
+
+  set: (token, user = null) => {
+    // Store the complete session atomically first.
+    localStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({ token, user }),
+    )
+
+    // Keep legacy storage keys for backward compatibility.
+    localStorage.setItem(TOKEN_KEY, token)
+
+    if (user) {
+      localStorage.setItem(USER_KEY, JSON.stringify(user))
+    }
+  },
+
+  clear: () => {
+    // Write an empty session first to prevent stale sessions in other tabs.
+    localStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({ token: null, user: null }),
+    )
+
+    localStorage.removeItem(TOKEN_KEY)
+    localStorage.removeItem(USER_KEY)
+  },
+}
+
+const client = axios.create({
+  baseURL: '/api',
+  timeout: REQUEST_TIMEOUT_MS,
+})
 
 client.interceptors.request.use((config) => {
-  // Keep an explicitly supplied token unchanged.
-  // This is important for operations that capture their session token
-  // before Axios starts processing the request.
+  // Preserve explicitly supplied authorization headers.
   if (config.headers?.Authorization === undefined) {
     const token = tokenStorage.get()
 
@@ -44,7 +98,6 @@ client.interceptors.response.use(
       sentAuthorization === `Bearer ${currentToken}`
     ) {
       tokenStorage.clear()
-      localStorage.removeItem(USER_KEY)
       window.location.assign('/login')
     }
 

@@ -106,8 +106,8 @@ export default function TaskListPage() {
   }
 
   const tasks = useApi(
-    () => getTasks(filters),
-    `tasks:${filters.status}|${filters.priority}|${filters.categoryId}|${filters.search}|${refreshCount}`,
+    () => getTasks(filters, token),
+    `tasks:${token ?? ''}|${filters.status}|${filters.priority}|${filters.categoryId}|${filters.search}|${refreshCount}`,
   )
 
   const categories = useApi(getCategories, 'categories')
@@ -192,24 +192,30 @@ export default function TaskListPage() {
 
   const handleImport = async (event) => {
     const file = event.target.files?.[0]
+    const importToken = token
 
     event.target.value = ''
 
     if (!file) return
 
+    if (!importToken) {
+      setTransferMessage({
+        severity: 'error',
+        message: 'Your session has expired. Please log in again.',
+      })
+      return
+    }
+
     setImporting(true)
     setTransferMessage(null)
 
-    try {
-      if (!token) {
-        setTransferMessage({
-          severity: 'error',
-          message: 'Your session has expired. Please log in again.',
-        })
-        return
-      }
+    const isCurrentSession = () =>
+      mountedRef.current && tokenRef.current === importToken
 
-      const result = await importTasks(file, token)
+    try {
+      const result = await importTasks(file, importToken)
+
+      if (!isCurrentSession()) return
 
       setRefreshCount((count) => count + 1)
 
@@ -221,12 +227,16 @@ export default function TaskListPage() {
         errors: result.errors ?? [],
       })
     } catch (error) {
+      if (!isCurrentSession()) return
+
       setTransferMessage({
         severity: 'error',
         message: getErrorMessage(error),
       })
     } finally {
-      setImporting(false)
+      if (mountedRef.current) {
+        setImporting(false)
+      }
     }
   }
 

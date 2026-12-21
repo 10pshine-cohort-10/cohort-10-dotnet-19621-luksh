@@ -7,18 +7,29 @@ import {
   useRef,
   useState,
 } from 'react'
-import client, { TOKEN_KEY, tokenStorage } from '../api/client'
+import client, { SESSION_KEY, TOKEN_KEY, tokenStorage } from '../api/client'
 
 const USER_KEY = 'user'
 const AuthContext = createContext(null)
 
 function readStoredSession() {
   try {
-    const token = tokenStorage.get()
-    const raw = localStorage.getItem(USER_KEY)
-    const user = raw ? JSON.parse(raw) : null
+    const atomicSession = localStorage.getItem(SESSION_KEY)
 
-    return { token, user }
+    if (atomicSession) {
+      const parsed = JSON.parse(atomicSession)
+
+      return {
+        token: parsed.token ?? null,
+        user: parsed.user ?? null,
+      }
+    }
+
+    // Backward compatibility with sessions saved before atomic storage.
+    return {
+      token: tokenStorage.get(),
+      user: tokenStorage.getUser(),
+    }
   } catch {
     return { token: null, user: null }
   }
@@ -46,7 +57,12 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     const handleStorage = (event) => {
-      if (event.key === null || event.key === TOKEN_KEY || event.key === USER_KEY) {
+      if (
+        event.key === null ||
+        event.key === SESSION_KEY ||
+        event.key === TOKEN_KEY ||
+        event.key === USER_KEY
+      ) {
         updateSession(readStoredSession())
       }
     }
@@ -57,6 +73,7 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const { data } = await client.post('/auth/login', { email, password })
+
     const profile = {
       id: data.userId,
       name: data.name,
@@ -65,11 +82,9 @@ export function AuthProvider({ children }) {
     }
 
     try {
-      tokenStorage.set(data.token)
-      localStorage.setItem(USER_KEY, JSON.stringify(profile))
+      tokenStorage.set(data.token, profile)
     } catch (error) {
       tokenStorage.clear()
-      localStorage.removeItem(USER_KEY)
       updateSession({ token: null, user: null })
       throw error
     }
@@ -84,7 +99,6 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(() => {
     tokenStorage.clear()
-    localStorage.removeItem(USER_KEY)
     updateSession({ token: null, user: null })
   }, [updateSession])
 

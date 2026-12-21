@@ -242,6 +242,20 @@ public class TaskCsvTests
     }
 
     [Fact]
+    public void Parse_ThrowsException_WhenCharactersFollowClosingQuote()
+    {
+        var csv =
+            "Title\n" +
+            "\"Test\"x";
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => TaskCsv.Parse(csv));
+
+        Assert.Contains("row 2", exception.Message);
+        Assert.Contains("closing quote", exception.Message);
+    }
+
+    [Fact]
     public void Parse_ThrowsException_WhenRowsExceedMaximumLimit()
     {
         var csv = new StringBuilder();

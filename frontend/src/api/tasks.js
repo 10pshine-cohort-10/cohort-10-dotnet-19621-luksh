@@ -3,7 +3,7 @@ import client from './client'
 export const getDashboard = () =>
   client.get('/tasks/dashboard').then((response) => response.data)
 
-export const getTasks = ({ status, priority, categoryId, search } = {}) => {
+export const getTasks = ({ status, priority, categoryId, search } = {}, token) => {
   const params = {}
 
   if (status) params.status = status
@@ -11,7 +11,18 @@ export const getTasks = ({ status, priority, categoryId, search } = {}) => {
   if (categoryId) params.categoryId = categoryId
   if (search?.trim()) params.search = search.trim()
 
-  return client.get('/tasks', { params }).then((response) => response.data)
+  return client
+    .get('/tasks', {
+      params,
+      ...(token !== undefined
+        ? {
+            headers: {
+              Authorization: token ? `Bearer ${token}` : null,
+            },
+          }
+        : {}),
+    })
+    .then((response) => response.data)
 }
 
 export const getTask = (id) =>
