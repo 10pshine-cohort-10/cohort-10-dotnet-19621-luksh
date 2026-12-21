@@ -653,13 +653,20 @@ public class TaskServiceTests : IDisposable
 
     // Import tests
 
+    private const string ImportIdempotencyKey =
+        "123e4567-e89b-42d3-a456-426614174000";
+
+    private const string ImportRequestHash =
+        "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF";
+
     [Fact]
     public async Task Import_NullRows_ThrowsArgumentNullException()
     {
         var user = await _db.AddUserAsync("user@example.com");
 
         await Assert.ThrowsAsync<ArgumentNullException>(
-            () => _service.ImportAsync(null!, user.Id));
+            () => _service.ImportAsync(
+                null!, user.Id, ImportIdempotencyKey, ImportRequestHash));
     }
 
     [Fact]
@@ -670,7 +677,8 @@ public class TaskServiceTests : IDisposable
             .Select(i => new TaskImportRow(i, $"Task {i}", null, null, null, null, null))
             .ToList();
 
-        var result = await _service.ImportAsync(rows, user.Id);
+        var result = await _service.ImportAsync(
+            rows, user.Id, ImportIdempotencyKey, ImportRequestHash);
 
         Assert.Equal(0, result.Imported);
         var error = Assert.Single(result.Errors);
@@ -685,7 +693,8 @@ public class TaskServiceTests : IDisposable
         var user = await _db.AddUserAsync("user@example.com");
 
         var result = await _service.ImportAsync(
-            Array.Empty<TaskImportRow>(), user.Id);
+            Array.Empty<TaskImportRow>(),
+            user.Id, ImportIdempotencyKey, ImportRequestHash);
 
         Assert.Equal(0, result.Imported);
         Assert.Empty(result.Errors);
@@ -703,7 +712,8 @@ public class TaskServiceTests : IDisposable
                 "Completed", "High", "2026-12-25", null)
         };
 
-        var result = await _service.ImportAsync(rows, user.Id);
+        var result = await _service.ImportAsync(
+            rows, user.Id, ImportIdempotencyKey, ImportRequestHash);
 
         Assert.Equal(1, result.Imported);
         Assert.Empty(result.Errors);
@@ -726,7 +736,8 @@ public class TaskServiceTests : IDisposable
             new TaskImportRow(3, "Valid task", null, null, null, null, null)
         };
 
-        var result = await _service.ImportAsync(rows, user.Id);
+        var result = await _service.ImportAsync(
+            rows, user.Id, ImportIdempotencyKey, ImportRequestHash);
 
         Assert.Equal(1, result.Imported);
         Assert.Single(result.Errors);
@@ -741,7 +752,7 @@ public class TaskServiceTests : IDisposable
 
         var result = await _service.ImportAsync(
             [new TaskImportRow(2, "   ", null, null, null, null, null)],
-            user.Id);
+            user.Id, ImportIdempotencyKey, ImportRequestHash);
 
         Assert.Equal(0, result.Imported);
         Assert.Contains("Title is required", Assert.Single(result.Errors).Message);
@@ -754,7 +765,7 @@ public class TaskServiceTests : IDisposable
 
         var result = await _service.ImportAsync(
             [new TaskImportRow(2, new string('a', 201), null, null, null, null, null)],
-            user.Id);
+            user.Id, ImportIdempotencyKey, ImportRequestHash);
 
         Assert.Equal(0, result.Imported);
         Assert.Contains("200 characters", Assert.Single(result.Errors).Message);
@@ -767,7 +778,7 @@ public class TaskServiceTests : IDisposable
 
         var result = await _service.ImportAsync(
             [new TaskImportRow(2, "Task", new string('a', 2001), null, null, null, null)],
-            user.Id);
+            user.Id, ImportIdempotencyKey, ImportRequestHash);
 
         Assert.Equal(0, result.Imported);
         Assert.Contains("2000 characters", Assert.Single(result.Errors).Message);
@@ -780,7 +791,7 @@ public class TaskServiceTests : IDisposable
 
         var result = await _service.ImportAsync(
             [new TaskImportRow(2, "Task", null, "Unknown", null, null, null)],
-            user.Id);
+            user.Id, ImportIdempotencyKey, ImportRequestHash);
 
         Assert.Equal(0, result.Imported);
         Assert.Contains("Invalid status", Assert.Single(result.Errors).Message);
@@ -793,7 +804,7 @@ public class TaskServiceTests : IDisposable
 
         var result = await _service.ImportAsync(
             [new TaskImportRow(2, "Task", null, "999", null, null, null)],
-            user.Id);
+            user.Id, ImportIdempotencyKey, ImportRequestHash);
 
         Assert.Equal(0, result.Imported);
         Assert.Contains("Invalid status", Assert.Single(result.Errors).Message);
@@ -806,7 +817,7 @@ public class TaskServiceTests : IDisposable
 
         var result = await _service.ImportAsync(
             [new TaskImportRow(2, "Task", null, null, "Urgent", null, null)],
-            user.Id);
+            user.Id, ImportIdempotencyKey, ImportRequestHash);
 
         Assert.Equal(0, result.Imported);
         Assert.Contains("Invalid priority", Assert.Single(result.Errors).Message);
@@ -819,7 +830,7 @@ public class TaskServiceTests : IDisposable
 
         var result = await _service.ImportAsync(
             [new TaskImportRow(2, "Task", null, null, "999", null, null)],
-            user.Id);
+            user.Id, ImportIdempotencyKey, ImportRequestHash);
 
         Assert.Equal(0, result.Imported);
         Assert.Contains("Invalid priority", Assert.Single(result.Errors).Message);
@@ -832,7 +843,7 @@ public class TaskServiceTests : IDisposable
 
         var result = await _service.ImportAsync(
             [new TaskImportRow(2, "Task", null, null, null, "25-12-2026", null)],
-            user.Id);
+            user.Id, ImportIdempotencyKey, ImportRequestHash);
 
         Assert.Equal(0, result.Imported);
         Assert.Contains("yyyy-MM-dd", Assert.Single(result.Errors).Message);
@@ -845,7 +856,7 @@ public class TaskServiceTests : IDisposable
 
         var result = await _service.ImportAsync(
             [new TaskImportRow(2, "Task", null, null, null, null, "Unknown")],
-            user.Id);
+            user.Id, ImportIdempotencyKey, ImportRequestHash);
 
         Assert.Equal(0, result.Imported);
         Assert.Contains("does not exist", Assert.Single(result.Errors).Message);
@@ -859,7 +870,7 @@ public class TaskServiceTests : IDisposable
 
         var result = await _service.ImportAsync(
             [new TaskImportRow(2, "Task", null, null, null, null, "  work  ")],
-            user.Id);
+            user.Id, ImportIdempotencyKey, ImportRequestHash);
 
         Assert.Equal(1, result.Imported);
         Assert.Empty(result.Errors);
@@ -873,7 +884,7 @@ public class TaskServiceTests : IDisposable
 
         var result = await _service.ImportAsync(
             [new TaskImportRow(2, "  Task  ", "  Description  ", " ", "", "", " ")],
-            user.Id);
+            user.Id, ImportIdempotencyKey, ImportRequestHash);
 
         Assert.Equal(1, result.Imported);
         var task = Assert.Single(_db.Context.Tasks);

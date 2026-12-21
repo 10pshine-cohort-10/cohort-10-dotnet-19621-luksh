@@ -12,6 +12,7 @@ public class AppDbContext : DbContext
     public DbSet<User> Users => Set<User>();
     public DbSet<Category> Categories => Set<Category>();
     public DbSet<TaskItem> Tasks => Set<TaskItem>();
+    public DbSet<TaskImportReceipt> TaskImportReceipts => Set<TaskImportReceipt>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -46,6 +47,28 @@ public class AppDbContext : DbContext
                 .WithMany(u => u.AssignedTasks)
                 .HasForeignKey(t => t.AssignedToUserId)
                 .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<TaskImportReceipt>(e =>
+        {
+            e.Property(r => r.IdempotencyKey)
+                .IsRequired()
+                .HasMaxLength(100);
+
+            e.Property(r => r.RequestHash)
+                .IsRequired()
+                .HasMaxLength(64);
+
+            e.Property(r => r.ResponseJson)
+                .IsRequired();
+
+            e.HasIndex(r => new { r.UserId, r.IdempotencyKey })
+                .IsUnique();
+
+            e.HasOne(r => r.User)
+                .WithMany(u => u.TaskImportReceipts)
+                .HasForeignKey(r => r.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

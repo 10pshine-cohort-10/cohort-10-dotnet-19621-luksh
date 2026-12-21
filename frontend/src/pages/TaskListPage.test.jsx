@@ -467,7 +467,13 @@ describe('TaskListPage', () => {
     await user.upload(fileInput, file)
 
     await waitFor(() => {
-      expect(importTasks).toHaveBeenCalledWith(file, TEST_SESSION_TOKEN)
+      expect(importTasks).toHaveBeenCalledWith(
+        file,
+        TEST_SESSION_TOKEN,
+        expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+        ),
+      )
       expect(
         screen.getByText('2 task(s) imported successfully. 0 row(s) rejected.'),
       ).toBeInTheDocument()
@@ -494,7 +500,13 @@ describe('TaskListPage', () => {
       await screen.findByText('1 task(s) imported successfully. 1 row(s) rejected.'),
     ).toBeInTheDocument()
 
-    expect(importTasks).toHaveBeenCalledWith(file, TEST_SESSION_TOKEN)
+    expect(importTasks).toHaveBeenCalledWith(
+      file,
+      TEST_SESSION_TOKEN,
+      expect.stringMatching(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+      ),
+    )
     expect(screen.getByText(/Row 3: Title is required\./i)).toBeInTheDocument()
   })
 })

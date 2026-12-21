@@ -25,7 +25,6 @@ function readStoredSession() {
       }
     }
 
-    // Backward compatibility with sessions saved before atomic storage.
     return {
       token: tokenStorage.get(),
       user: tokenStorage.getUser(),
@@ -84,7 +83,7 @@ export function AuthProvider({ children }) {
     try {
       tokenStorage.set(data.token, profile)
     } catch (error) {
-      tokenStorage.clear()
+      tokenStorage.clear(data.token)
       updateSession({ token: null, user: null })
       throw error
     }
@@ -98,7 +97,12 @@ export function AuthProvider({ children }) {
   }, [])
 
   const logout = useCallback(() => {
-    tokenStorage.clear()
+    const tokenBeingLoggedOut = sessionRef.current.token
+
+    // Clear shared storage only if it still belongs to this session.
+    tokenStorage.clear(tokenBeingLoggedOut)
+
+    // Always log out this tab, even if another tab has a newer session.
     updateSession({ token: null, user: null })
   }, [updateSession])
 

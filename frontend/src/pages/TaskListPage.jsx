@@ -33,6 +33,18 @@ import { formatDate } from '../utils/format'
 const ALL = 'all'
 const MAX_SEARCH_LENGTH = 100
 
+const createIdempotencyKey = () => {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID()
+  }
+
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+    const random = Math.floor(Math.random() * 16)
+    const value = char === 'x' ? random : (random & 0x3) | 0x8
+    return value.toString(16)
+  })
+}
+
 function TaskSearchForm({ initialValue, onSearch }) {
   const [searchText, setSearchText] = useState(
     initialValue.slice(0, MAX_SEARCH_LENGTH),
@@ -75,6 +87,7 @@ export default function TaskListPage() {
   const fileInputRef = useRef(null)
   const mountedRef = useRef(false)
   const tokenRef = useRef(token)
+  const pendingImportRef = useRef(null)
 
   useEffect(() => {
     tokenRef.current = token
@@ -206,6 +219,19 @@ export default function TaskListPage() {
       return
     }
 
+    const fileFingerprint = `${file.name}:${file.size}:${file.lastModified}`
+    const pendingImport = pendingImportRef.current
+
+    const idempotencyKey =
+      pendingImport?.fileFingerprint === fileFingerprint
+        ? pendingImport.key
+        : createIdempotencyKey()
+
+    pendingImportRef.current = {
+      fileFingerprint,
+      key: idempotencyKey,
+    }
+
     setImporting(true)
     setTransferMessage(null)
 
@@ -213,7 +239,13 @@ export default function TaskListPage() {
       mountedRef.current && tokenRef.current === importToken
 
     try {
-      const result = await importTasks(file, importToken)
+      const result = await importTasks(
+        file,
+        importToken,
+        idempotencyKey,
+      )
+
+      pendingImportRef.current = null
 
       if (!isCurrentSession()) return
 
@@ -227,6 +259,10 @@ export default function TaskListPage() {
         errors: result.errors ?? [],
       })
     } catch (error) {
+      if (error.response && error.response.status < 500) {
+        pendingImportRef.current = null
+      }
+
       if (!isCurrentSession()) return
 
       setTransferMessage({

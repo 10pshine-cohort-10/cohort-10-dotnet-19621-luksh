@@ -37,13 +37,11 @@ export const tokenStorage = {
   },
 
   set: (token, user = null) => {
-    // Store the complete session atomically first.
     localStorage.setItem(
       SESSION_KEY,
       JSON.stringify({ token, user }),
     )
 
-    // Keep legacy storage keys for backward compatibility.
     localStorage.setItem(TOKEN_KEY, token)
 
     if (user) {
@@ -51,15 +49,27 @@ export const tokenStorage = {
     }
   },
 
-  clear: () => {
-    // Write an empty session first to prevent stale sessions in other tabs.
-    localStorage.setItem(
-      SESSION_KEY,
-      JSON.stringify({ token: null, user: null }),
-    )
+  clear: (expectedToken) => {
+    // A stale tab must not clear a newer session created in another tab.
+    if (
+      expectedToken !== undefined &&
+      tokenStorage.get() !== expectedToken
+    ) {
+      return false
+    }
+
+    try {
+      localStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify({ token: null, user: null }),
+      )
+    } catch {
+      localStorage.removeItem(SESSION_KEY)
+    }
 
     localStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(USER_KEY)
+    return true
   },
 }
 
@@ -69,7 +79,6 @@ const client = axios.create({
 })
 
 client.interceptors.request.use((config) => {
-  // Preserve explicitly supplied authorization headers.
   if (config.headers?.Authorization === undefined) {
     const token = tokenStorage.get()
 
@@ -91,13 +100,12 @@ client.interceptors.response.use(
     const sentAuthorization = error.config?.headers?.Authorization
     const currentToken = tokenStorage.get()
 
-    // A late 401 from an old session must not log out a newer login.
     if (
       error.response?.status === 401 &&
       currentToken &&
       sentAuthorization === `Bearer ${currentToken}`
     ) {
-      tokenStorage.clear()
+      tokenStorage.clear(currentToken)
       window.location.assign('/login')
     }
 

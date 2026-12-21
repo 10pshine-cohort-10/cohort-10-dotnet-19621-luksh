@@ -1,4 +1,3 @@
-
 using Microsoft.Extensions.Logging.Abstractions;
 using TaskManagement.Api.Dtos;
 using TaskManagement.Api.Services;
@@ -10,6 +9,12 @@ public class TaskServiceImportValidationTests : IDisposable
 {
     private readonly TestDatabase _db = new();
     private readonly TaskService _service;
+
+    private const string IdempotencyKey =
+        "123e4567-e89b-42d3-a456-426614174000";
+
+    private const string RequestHash =
+        "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF";
 
     public TaskServiceImportValidationTests()
     {
@@ -40,7 +45,9 @@ public class TaskServiceImportValidationTests : IDisposable
                     null,
                     null)
             ],
-            user.Id);
+            user.Id,
+            IdempotencyKey,
+            RequestHash);
 
         Assert.Equal(0, result.Imported);
         Assert.Contains(
@@ -65,7 +72,9 @@ public class TaskServiceImportValidationTests : IDisposable
                     null,
                     null)
             ],
-            user.Id);
+            user.Id,
+            IdempotencyKey,
+            RequestHash);
 
         Assert.Equal(0, result.Imported);
         Assert.Contains(

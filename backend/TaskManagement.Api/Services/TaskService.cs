@@ -1,4 +1,6 @@
+using System.Data;
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using TaskManagement.Api.Data;
 using TaskManagement.Api.Dtos;
@@ -228,9 +230,46 @@ public class TaskService : ITaskService
 
     public async Task<TaskImportResult> ImportAsync(
         IReadOnlyList<TaskImportRow> rows,
-        int userId)
+        int userId,
+        string idempotencyKey,
+        string requestHash)
     {
         ArgumentNullException.ThrowIfNull(rows);
+        ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
+        ArgumentException.ThrowIfNullOrWhiteSpace(requestHash);
+
+        await using var transaction =
+            await _context.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable);
+
+        var existingReceipt = await _context.TaskImportReceipts
+            .FirstOrDefaultAsync(r =>
+                r.UserId == userId &&
+                r.IdempotencyKey == idempotencyKey);
+
+        if (existingReceipt is not null)
+        {
+            if (!string.Equals(
+                existingReceipt.RequestHash,
+                requestHash,
+                StringComparison.Ordinal))
+            {
+                throw new TaskImportIdempotencyConflictException();
+            }
+
+            var previousResult =
+                JsonSerializer.Deserialize<TaskImportResult>(
+                    existingReceipt.ResponseJson);
+
+            if (previousResult is null)
+            {
+                throw new InvalidOperationException(
+                    "The saved import response could not be read.");
+            }
+
+            await transaction.CommitAsync();
+            return previousResult;
+        }
 
         var result = new TaskImportResult();
 
@@ -241,39 +280,56 @@ public class TaskService : ITaskService
                 Row = 0,
                 Message = $"Maximum {TaskCsv.MaxRows} rows are allowed."
             });
-
-            return result;
         }
-
-        var categories = await _context.Categories
-            .AsNoTracking()
-            .ToListAsync();
-
-        var importedTasks = new List<TaskItem>();
-
-        foreach (var row in rows)
+        else
         {
-            if (TryCreateImportedTask(row, categories, userId, out var task, out var error))
+            var categories = await _context.Categories
+                .AsNoTracking()
+                .ToListAsync();
+
+            var importedTasks = new List<TaskItem>();
+
+            foreach (var row in rows)
             {
-                importedTasks.Add(task!);
-            }
-            else
-            {
-                result.Errors.Add(new TaskImportError
+                if (TryCreateImportedTask(
+                    row,
+                    categories,
+                    userId,
+                    out var task,
+                    out var error))
                 {
-                    Row = row.RowNumber,
-                    Message = error!
-                });
+                    importedTasks.Add(task!);
+                }
+                else
+                {
+                    result.Errors.Add(new TaskImportError
+                    {
+                        Row = row.RowNumber,
+                        Message = error!
+                    });
+                }
             }
+
+            if (importedTasks.Count > 0)
+            {
+                _context.Tasks.AddRange(importedTasks);
+            }
+
+            result.Imported = importedTasks.Count;
         }
 
-        if (importedTasks.Count > 0)
+        var receipt = new TaskImportReceipt
         {
-            _context.Tasks.AddRange(importedTasks);
-            await _context.SaveChangesAsync();
-        }
+            UserId = userId,
+            IdempotencyKey = idempotencyKey,
+            RequestHash = requestHash,
+            ResponseJson = JsonSerializer.Serialize(result)
+        };
 
-        result.Imported = importedTasks.Count;
+        _context.TaskImportReceipts.Add(receipt);
+
+        await _context.SaveChangesAsync();
+        await transaction.CommitAsync();
 
         if (_logger.IsEnabled(LogLevel.Information))
         {

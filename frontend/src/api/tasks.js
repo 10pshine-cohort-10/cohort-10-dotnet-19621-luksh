@@ -52,7 +52,7 @@ export const exportTasks = (token) =>
     })
     .then((response) => response.data)
 
-export const importTasks = (file, token) => {
+export const importTasks = (file, token, idempotencyKey) => {
   const formData = new FormData()
   formData.append('file', file)
 
@@ -60,6 +60,7 @@ export const importTasks = (file, token) => {
     .post('/tasks/import', formData, {
       headers: {
         Authorization: token ? `Bearer ${token}` : null,
+        'Idempotency-Key': idempotencyKey,
       },
     })
     .then((response) => response.data)

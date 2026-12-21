@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -86,11 +87,22 @@ public class TasksController : ControllerBase
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(MaxImportRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaxImportBytes)]
-    public async Task<IActionResult> Import([FromForm] IFormFile? file)
+    public async Task<IActionResult> Import(
+        [FromForm] IFormFile? file,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey)
     {
         if (!TryGetUserId(out var userId))
         {
             return Unauthorized();
+        }
+
+        if (string.IsNullOrWhiteSpace(idempotencyKey) ||
+            !Guid.TryParseExact(idempotencyKey, "D", out _))
+        {
+            return BadRequest(new
+            {
+                message = "A valid UUID Idempotency-Key header is required."
+            });
         }
 
         if (file is null || file.Length == 0)
@@ -116,12 +128,24 @@ public class TasksController : ControllerBase
             await using var stream = new MemoryStream();
             await file.CopyToAsync(stream);
 
-            var content = Encoding.UTF8.GetString(stream.ToArray());
+            var fileBytes = stream.ToArray();
+            var requestHash = Convert.ToHexString(
+                SHA256.HashData(fileBytes));
+
+            var content = Encoding.UTF8.GetString(fileBytes);
             var rows = TaskCsv.Parse(content);
 
-            var result = await _taskService.ImportAsync(rows, userId);
+            var result = await _taskService.ImportAsync(
+                rows,
+                userId,
+                idempotencyKey,
+                requestHash);
 
             return Ok(result);
+        }
+        catch (TaskImportIdempotencyConflictException exception)
+        {
+            return Conflict(new { message = exception.Message });
         }
         catch (ArgumentException exception)
         {

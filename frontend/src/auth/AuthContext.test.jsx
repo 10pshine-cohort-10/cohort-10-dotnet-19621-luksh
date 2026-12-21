@@ -133,7 +133,7 @@ describe('AuthContext', () => {
 
     act(() => result.current.logout())
 
-    expect(tokenStorage.clear).toHaveBeenCalled()
+    expect(tokenStorage.clear).toHaveBeenCalledWith('test-token')
     expect(localStorage.getItem('user')).toBe(null)
     expect(result.current.user).toBe(null)
     expect(result.current.token).toBe(null)

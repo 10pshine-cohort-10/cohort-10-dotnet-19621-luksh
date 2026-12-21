@@ -120,16 +120,19 @@ describe('Task API', () => {
     })
   })
 
-  it('imports a CSV file with the captured session token', async () => {
+  it('imports a CSV file with the session token and idempotency key', async () => {
     const file = new File(['Title\nTest Task'], 'tasks.csv', {
       type: 'text/csv',
     })
     const token = 'captured-session-token'
+    const idempotencyKey = '123e4567-e89b-42d3-a456-426614174000'
     const result = { imported: 1, errors: [] }
 
     client.post.mockResolvedValue({ data: result })
 
-    await expect(importTasks(file, token)).resolves.toEqual(result)
+    await expect(
+      importTasks(file, token, idempotencyKey),
+    ).resolves.toEqual(result)
 
     expect(client.post).toHaveBeenCalledWith(
       '/tasks/import',
@@ -137,6 +140,7 @@ describe('Task API', () => {
       {
         headers: {
           Authorization: `Bearer ${token}`,
+          'Idempotency-Key': idempotencyKey,
         },
       },
     )
@@ -149,10 +153,11 @@ describe('Task API', () => {
     const file = new File(['Title\nTest Task'], 'tasks.csv', {
       type: 'text/csv',
     })
+    const idempotencyKey = '123e4567-e89b-42d3-a456-426614174000'
 
     client.post.mockResolvedValue({ data: { imported: 1, errors: [] } })
 
-    await importTasks(file, null)
+    await importTasks(file, null, idempotencyKey)
 
     expect(client.post).toHaveBeenCalledWith(
       '/tasks/import',
@@ -160,6 +165,7 @@ describe('Task API', () => {
       {
         headers: {
           Authorization: null,
+          'Idempotency-Key': idempotencyKey,
         },
       },
     )
