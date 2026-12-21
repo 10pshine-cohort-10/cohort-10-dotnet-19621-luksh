@@ -1,4 +1,6 @@
+
 import { useEffect, useRef, useState } from 'react'
+import { sha256 } from 'js-sha256'
 import {
   Alert,
   Box,
@@ -219,7 +221,20 @@ export default function TaskListPage() {
       return
     }
 
-    const fileFingerprint = `${file.name}:${file.size}:${file.lastModified}`
+    let fileFingerprint
+
+    try {
+      fileFingerprint = sha256(await file.arrayBuffer())
+    } catch {
+      setTransferMessage({
+        severity: 'error',
+        message: 'Could not read the selected file.',
+      })
+      return
+    }
+
+    if (!mountedRef.current || tokenRef.current !== importToken) return
+
     const pendingImport = pendingImportRef.current
 
     const idempotencyKey =

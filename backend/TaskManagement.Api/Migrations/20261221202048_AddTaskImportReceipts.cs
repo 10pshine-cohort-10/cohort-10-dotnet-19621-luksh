@@ -44,8 +44,8 @@ namespace TaskManagement.Api.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropTable(
-                name: "TaskImportReceipts");
+            throw new InvalidOperationException(
+                "This migration cannot be rolled back because dropping TaskImportReceipts would destroy import idempotency records. Roll back the application without downgrading the database.");
         }
     }
 }

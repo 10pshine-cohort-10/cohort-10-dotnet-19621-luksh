@@ -1,3 +1,4 @@
+
 using System.Data;
 using System.Globalization;
 using System.Text.Json;
@@ -37,24 +38,16 @@ public class TaskService : ITaskService
             .Include(t => t.AssignedToUser);
 
         if (!isPrivileged)
-        {
             query = query.Where(t => t.AssignedToUserId == userId);
-        }
 
         if (status.HasValue)
-        {
             query = query.Where(t => t.Status == status.Value);
-        }
 
         if (priority.HasValue)
-        {
             query = query.Where(t => t.Priority == priority.Value);
-        }
 
         if (categoryId.HasValue)
-        {
             query = query.Where(t => t.CategoryId == categoryId.Value);
-        }
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -78,9 +71,7 @@ public class TaskService : ITaskService
             .FirstOrDefaultAsync(t => t.Id == id);
 
         if (task is null || !CanAccess(task, userId, isPrivileged))
-        {
             return null;
-        }
 
         return ToResponse(task);
     }
@@ -89,17 +80,13 @@ public class TaskService : ITaskService
         TaskCreateRequest request, int userId, bool isPrivileged)
     {
         if (!Enum.IsDefined(request.Priority))
-        {
             return ServiceResult<TaskResponse>.Invalid("Invalid priority.");
-        }
 
         var assignedToUserId = isPrivileged ? request.AssignedToUserId ?? userId : userId;
 
         var error = await ValidateReferencesAsync(request.CategoryId, assignedToUserId);
         if (error is not null)
-        {
             return ServiceResult<TaskResponse>.Invalid(error);
-        }
 
         var task = new TaskItem
         {
@@ -128,14 +115,10 @@ public class TaskService : ITaskService
         ArgumentNullException.ThrowIfNull(request);
 
         if (!Enum.IsDefined(request.Status))
-        {
             return ServiceResult<TaskResponse>.Invalid("Invalid status.");
-        }
 
         if (!Enum.IsDefined(request.Priority))
-        {
             return ServiceResult<TaskResponse>.Invalid("Invalid priority.");
-        }
 
         var task = await _context.Tasks.FirstOrDefaultAsync(t => t.Id == id);
         if (task is null || !CanAccess(task, userId, isPrivileged))
@@ -151,9 +134,7 @@ public class TaskService : ITaskService
 
         var error = await ValidateReferencesAsync(request.CategoryId, assignedToUserId);
         if (error is not null)
-        {
             return ServiceResult<TaskResponse>.Invalid(error);
-        }
 
         task.Title = request.Title.Trim();
         task.Description = request.Description?.Trim();
@@ -179,9 +160,7 @@ public class TaskService : ITaskService
         ArgumentNullException.ThrowIfNull(request);
 
         if (!Enum.IsDefined(request.Status))
-        {
             return ServiceResult<TaskResponse>.Invalid("Invalid status.");
-        }
 
         var task = await _context.Tasks.FirstOrDefaultAsync(t => t.Id == id);
         if (task is null || !CanAccess(task, userId, isPrivileged))
@@ -238,19 +217,139 @@ public class TaskService : ITaskService
         ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(requestHash);
 
-        await using var transaction =
-            await _context.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable);
+        var executionStrategy = _context.Database.CreateExecutionStrategy();
 
-        var existingReceipt = await _context.TaskImportReceipts
-            .FirstOrDefaultAsync(r =>
-                r.UserId == userId &&
-                r.IdempotencyKey == idempotencyKey);
-
-        if (existingReceipt is not null)
+        try
         {
+            return await executionStrategy.ExecuteAsync(async () =>
+            {
+                try
+                {
+                    await using var transaction =
+                        await _context.Database.BeginTransactionAsync(
+                            IsolationLevel.ReadCommitted);
+
+                    var existingReceipt = await _context.TaskImportReceipts
+                        .AsNoTracking()
+                        .FirstOrDefaultAsync(r =>
+                            r.UserId == userId &&
+                            r.IdempotencyKey == idempotencyKey);
+
+                    if (existingReceipt is not null)
+                    {
+                        if (!string.Equals(
+                            existingReceipt.RequestHash,
+                            requestHash,
+                            StringComparison.Ordinal))
+                        {
+                            throw new TaskImportIdempotencyConflictException();
+                        }
+
+                        var previousResult =
+                            JsonSerializer.Deserialize<TaskImportResult>(
+                                existingReceipt.ResponseJson);
+
+                        if (previousResult is null)
+                        {
+                            throw new InvalidOperationException(
+                                "The saved import response could not be read.");
+                        }
+
+                        await transaction.CommitAsync();
+                        return previousResult;
+                    }
+
+                    var result = new TaskImportResult();
+
+                    if (rows.Count > TaskCsv.MaxRows)
+                    {
+                        result.Errors.Add(new TaskImportError
+                        {
+                            Row = 0,
+                            Message = $"Maximum {TaskCsv.MaxRows} rows are allowed."
+                        });
+                    }
+                    else
+                    {
+                        var categories = await _context.Categories
+                            .AsNoTracking()
+                            .ToListAsync();
+
+                        var importedTasks = new List<TaskItem>();
+
+                        foreach (var row in rows)
+                        {
+                            if (TryCreateImportedTask(
+                                row,
+                                categories,
+                                userId,
+                                out var task,
+                                out var error))
+                            {
+                                importedTasks.Add(task!);
+                            }
+                            else
+                            {
+                                result.Errors.Add(new TaskImportError
+                                {
+                                    Row = row.RowNumber,
+                                    Message = error!
+                                });
+                            }
+                        }
+
+                        if (importedTasks.Count > 0)
+                            _context.Tasks.AddRange(importedTasks);
+
+                        result.Imported = importedTasks.Count;
+                    }
+
+                    var receipt = new TaskImportReceipt
+                    {
+                        UserId = userId,
+                        IdempotencyKey = idempotencyKey,
+                        RequestHash = requestHash,
+                        ResponseJson = JsonSerializer.Serialize(result)
+                    };
+
+                    _context.TaskImportReceipts.Add(receipt);
+
+                    await _context.SaveChangesAsync();
+                    await transaction.CommitAsync();
+
+                    if (_logger.IsEnabled(LogLevel.Information))
+                    {
+                        _logger.LogInformation(
+                            "User {UserId} imported {ImportedCount} tasks with {RejectedCount} rejected rows",
+                            userId,
+                            result.Imported,
+                            result.Errors.Count);
+                    }
+
+                    return result;
+                }
+                catch
+                {
+                    _context.ChangeTracker.Clear();
+                    throw;
+                }
+            });
+        }
+        catch (DbUpdateException)
+        {
+            _context.ChangeTracker.Clear();
+
+            var winningReceipt = await _context.TaskImportReceipts
+                .AsNoTracking()
+                .FirstOrDefaultAsync(r =>
+                    r.UserId == userId &&
+                    r.IdempotencyKey == idempotencyKey);
+
+            if (winningReceipt is null)
+                throw;
+
             if (!string.Equals(
-                existingReceipt.RequestHash,
+                winningReceipt.RequestHash,
                 requestHash,
                 StringComparison.Ordinal))
             {
@@ -259,88 +358,12 @@ public class TaskService : ITaskService
 
             var previousResult =
                 JsonSerializer.Deserialize<TaskImportResult>(
-                    existingReceipt.ResponseJson);
+                    winningReceipt.ResponseJson);
 
-            if (previousResult is null)
-            {
-                throw new InvalidOperationException(
+            return previousResult
+                ?? throw new InvalidOperationException(
                     "The saved import response could not be read.");
-            }
-
-            await transaction.CommitAsync();
-            return previousResult;
         }
-
-        var result = new TaskImportResult();
-
-        if (rows.Count > TaskCsv.MaxRows)
-        {
-            result.Errors.Add(new TaskImportError
-            {
-                Row = 0,
-                Message = $"Maximum {TaskCsv.MaxRows} rows are allowed."
-            });
-        }
-        else
-        {
-            var categories = await _context.Categories
-                .AsNoTracking()
-                .ToListAsync();
-
-            var importedTasks = new List<TaskItem>();
-
-            foreach (var row in rows)
-            {
-                if (TryCreateImportedTask(
-                    row,
-                    categories,
-                    userId,
-                    out var task,
-                    out var error))
-                {
-                    importedTasks.Add(task!);
-                }
-                else
-                {
-                    result.Errors.Add(new TaskImportError
-                    {
-                        Row = row.RowNumber,
-                        Message = error!
-                    });
-                }
-            }
-
-            if (importedTasks.Count > 0)
-            {
-                _context.Tasks.AddRange(importedTasks);
-            }
-
-            result.Imported = importedTasks.Count;
-        }
-
-        var receipt = new TaskImportReceipt
-        {
-            UserId = userId,
-            IdempotencyKey = idempotencyKey,
-            RequestHash = requestHash,
-            ResponseJson = JsonSerializer.Serialize(result)
-        };
-
-        _context.TaskImportReceipts.Add(receipt);
-
-        await _context.SaveChangesAsync();
-        await transaction.CommitAsync();
-
-        if (_logger.IsEnabled(LogLevel.Information))
-        {
-            _logger.LogInformation(
-                "User {UserId} imported {ImportedCount} tasks with {RejectedCount} rejected rows",
-                userId,
-                result.Imported,
-                result.Errors.Count);
-        }
-
-        return result;
     }
 
     private static bool TryCreateImportedTask(
@@ -354,33 +377,23 @@ public class TaskService : ITaskService
         error = ValidateTextFields(row);
 
         if (error is not null)
-        {
             return false;
-        }
 
         error = ValidateStatus(row.Status, out var status);
         if (error is not null)
-        {
             return false;
-        }
 
         error = ValidatePriority(row.Priority, out var priority);
         if (error is not null)
-        {
             return false;
-        }
 
         error = ValidateDueDate(row.DueDate, out var dueDate);
         if (error is not null)
-        {
             return false;
-        }
 
         error = ValidateCategory(row.Category, categories, out var categoryId);
         if (error is not null)
-        {
             return false;
-        }
 
         task = new TaskItem
         {
@@ -399,75 +412,53 @@ public class TaskService : ITaskService
     private static string? ValidateTextFields(TaskImportRow row)
     {
         if (string.IsNullOrWhiteSpace(row.Title))
-        {
             return "Title is required.";
-        }
 
         if (row.Title.Length > 200)
-        {
             return "Title cannot exceed 200 characters.";
-        }
 
         if (row.Description?.Length > 2000)
-        {
             return "Description cannot exceed 2000 characters.";
-        }
 
         return null;
     }
 
-    private static string? ValidateStatus(
-        string? value,
-        out TaskItemStatus status)
+    private static string? ValidateStatus(string? value, out TaskItemStatus status)
     {
         status = TaskItemStatus.Pending;
 
         if (string.IsNullOrWhiteSpace(value))
-        {
             return null;
-        }
 
         if (value.Contains(',') ||
             !Enum.TryParse(value, true, out status) ||
             !Enum.IsDefined(status))
-        {
             return "Invalid status.";
-        }
 
         return null;
     }
 
-    private static string? ValidatePriority(
-        string? value,
-        out TaskPriority priority)
+    private static string? ValidatePriority(string? value, out TaskPriority priority)
     {
         priority = TaskPriority.Medium;
 
         if (string.IsNullOrWhiteSpace(value))
-        {
             return null;
-        }
 
         if (value.Contains(',') ||
             !Enum.TryParse(value, true, out priority) ||
             !Enum.IsDefined(priority))
-        {
             return "Invalid priority.";
-        }
 
         return null;
     }
 
-    private static string? ValidateDueDate(
-        string? value,
-        out DateTime? dueDate)
+    private static string? ValidateDueDate(string? value, out DateTime? dueDate)
     {
         dueDate = null;
 
         if (string.IsNullOrWhiteSpace(value))
-        {
             return null;
-        }
 
         if (!DateTime.TryParseExact(
             value,
@@ -475,9 +466,7 @@ public class TaskService : ITaskService
             CultureInfo.InvariantCulture,
             DateTimeStyles.None,
             out var parsedDate))
-        {
             return "DueDate must use yyyy-MM-dd format.";
-        }
 
         dueDate = parsedDate;
         return null;
@@ -491,9 +480,7 @@ public class TaskService : ITaskService
         categoryId = null;
 
         if (string.IsNullOrWhiteSpace(value))
-        {
             return null;
-        }
 
         var category = categories.FirstOrDefault(c =>
             string.Equals(
@@ -502,9 +489,7 @@ public class TaskService : ITaskService
                 StringComparison.OrdinalIgnoreCase));
 
         if (category is null)
-        {
-            return $"Category '{value}' does not exist.";
-        }
+            return "The specified category does not exist.";
 
         categoryId = category.Id;
         return null;
@@ -515,9 +500,7 @@ public class TaskService : ITaskService
         IQueryable<TaskItem> query = _context.Tasks.AsNoTracking();
 
         if (!isPrivileged)
-        {
             query = query.Where(t => t.AssignedToUserId == userId);
-        }
 
         var counts = await query
             .GroupBy(t => t.Status)
@@ -545,15 +528,11 @@ public class TaskService : ITaskService
     {
         if (categoryId.HasValue &&
             !await _context.Categories.AnyAsync(c => c.Id == categoryId.Value))
-        {
             return "Category does not exist.";
-        }
 
         if (assignedToUserId.HasValue &&
             !await _context.Users.AnyAsync(u => u.Id == assignedToUserId.Value))
-        {
             return "Assigned user does not exist.";
-        }
 
         return null;
     }
