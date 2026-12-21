@@ -12,4 +12,7 @@ public class User
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public ICollection<TaskItem> AssignedTasks { get; set; } = new List<TaskItem>();
+
+    public ICollection<TaskImportReceipt> TaskImportReceipts { get; set; }
+        = new List<TaskImportReceipt>();
 }

@@ -1,7 +1,9 @@
-
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 using TaskManagement.Api.Dtos;
 using TaskManagement.Api.Enums;
 using TaskManagement.Api.Services;
@@ -14,6 +16,8 @@ namespace TaskManagement.Api.Controllers;
 public class TasksController : ControllerBase
 {
     private const int MaxSearchLength = 100;
+    private const long MaxImportBytes = 1_048_576;
+    private const long MaxImportRequestBytes = MaxImportBytes + (64 * 1024);
 
     private readonly ITaskService _taskService;
 
@@ -61,6 +65,92 @@ public class TasksController : ControllerBase
         }
 
         return Ok(await _taskService.GetDashboardAsync(userId, IsPrivileged));
+    }
+
+    [HttpGet("export")]
+    public async Task<IActionResult> Export()
+    {
+        if (!TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        var tasks = await _taskService.GetTasksAsync(
+            userId, IsPrivileged, null, null, null);
+
+        var csvBytes = TaskCsv.ToBytes(tasks);
+
+        return File(csvBytes, "text/csv", "tasks.csv");
+    }
+
+    [HttpPost("import")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(MaxImportRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxImportBytes)]
+    public async Task<IActionResult> Import(
+        [FromForm] IFormFile? file,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey)
+    {
+        if (!TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        if (string.IsNullOrWhiteSpace(idempotencyKey) ||
+            !Guid.TryParseExact(idempotencyKey, "D", out _))
+        {
+            return BadRequest(new
+            {
+                message = "A valid UUID Idempotency-Key header is required."
+            });
+        }
+
+        if (file is null || file.Length == 0)
+        {
+            return BadRequest(new { message = "Please select a CSV file." });
+        }
+
+        if (!string.Equals(
+            Path.GetExtension(file.FileName),
+            ".csv",
+            StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { message = "Only CSV files are allowed." });
+        }
+
+        if (file.Length > MaxImportBytes)
+        {
+            return BadRequest(new { message = "CSV file cannot exceed 1 MB." });
+        }
+
+        try
+        {
+            await using var stream = new MemoryStream();
+            await file.CopyToAsync(stream);
+
+            var fileBytes = stream.ToArray();
+            var requestHash = Convert.ToHexString(
+                SHA256.HashData(fileBytes));
+
+            var content = Encoding.UTF8.GetString(fileBytes);
+            var rows = TaskCsv.Parse(content);
+
+            var result = await _taskService.ImportAsync(
+                rows,
+                userId,
+                idempotencyKey,
+                requestHash);
+
+            return Ok(result);
+        }
+        catch (TaskImportIdempotencyConflictException exception)
+        {
+            return Conflict(new { message = exception.Message });
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(new { message = exception.Message });
+        }
     }
 
     [HttpGet("{id:int}")]

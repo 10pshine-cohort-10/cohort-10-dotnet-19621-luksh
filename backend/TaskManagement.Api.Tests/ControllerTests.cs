@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Security.Claims;
+using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -13,6 +14,9 @@ namespace TaskManagement.Api.Tests;
 
 public class ControllerTests
 {
+    private const string ValidIdempotencyKey =
+        "123e4567-e89b-42d3-a456-426614174000";
+
     private sealed class FakeAuthService : IAuthService
     {
         public bool RegisterResult { get; set; }
@@ -28,6 +32,14 @@ public class ControllerTests
     private sealed class FakeTaskService : ITaskService
     {
         public TaskResponse? ByIdResult { get; set; }
+        public IReadOnlyList<TaskImportRow>? ImportedRows { get; private set; }
+        public string? ImportedIdempotencyKey { get; private set; }
+        public string? ImportedRequestHash { get; private set; }
+
+        public TaskImportResult ImportResult { get; set; } = new()
+        {
+            Imported = 1
+        };
 
         public Task<IReadOnlyList<TaskResponse>> GetTasksAsync(
             int userId,
@@ -58,6 +70,19 @@ public class ControllerTests
 
         public Task<DashboardResponse> GetDashboardAsync(int userId, bool isPrivileged) =>
             Task.FromResult(new DashboardResponse());
+
+        public Task<TaskImportResult> ImportAsync(
+            IReadOnlyList<TaskImportRow> rows,
+            int userId,
+            string idempotencyKey,
+            string requestHash)
+        {
+            ImportedRows = rows;
+            ImportedIdempotencyKey = idempotencyKey;
+            ImportedRequestHash = requestHash;
+
+            return Task.FromResult(ImportResult);
+        }
     }
 
     private static TasksController CreateTasksController(
@@ -72,6 +97,18 @@ public class ControllerTests
                     User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test"))
                 }
             }
+        };
+    }
+
+    private static FormFile CreateCsvFile(string content, string fileName = "tasks.csv")
+    {
+        var bytes = Encoding.UTF8.GetBytes(content);
+        var stream = new MemoryStream(bytes);
+
+        return new FormFile(stream, 0, stream.Length, "file", fileName)
+        {
+            Headers = new HeaderDictionary(),
+            ContentType = "text/csv"
         };
     }
 
@@ -182,6 +219,136 @@ public class ControllerTests
         var result = await controller.GetAll(null, null, null, search);
 
         Assert.IsType<BadRequestObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task ExportTasks_ReturnsCsvFile()
+    {
+        var controller = CreateTasksController(
+            new FakeTaskService(),
+            new Claim(ClaimTypes.NameIdentifier, "1"));
+
+        var result = await controller.Export();
+
+        var file = Assert.IsType<FileContentResult>(result);
+        Assert.Equal("text/csv", file.ContentType);
+        Assert.Equal("tasks.csv", file.FileDownloadName);
+    }
+
+    [Fact]
+    public async Task ExportTasks_WithoutUserClaim_ReturnsUnauthorized()
+    {
+        var controller = CreateTasksController(new FakeTaskService());
+
+        var result = await controller.Export();
+
+        Assert.IsType<UnauthorizedResult>(result);
+    }
+
+    [Fact]
+    public async Task ImportTasks_WithoutFile_ReturnsBadRequest()
+    {
+        var controller = CreateTasksController(
+            new FakeTaskService(),
+            new Claim(ClaimTypes.NameIdentifier, "1"));
+
+        var result = await controller.Import(null, ValidIdempotencyKey);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task ImportTasks_MissingIdempotencyKey_ReturnsBadRequest()
+    {
+        var controller = CreateTasksController(
+            new FakeTaskService(),
+            new Claim(ClaimTypes.NameIdentifier, "1"));
+
+        var file = CreateCsvFile("Title\nTest task");
+
+        var result = await controller.Import(file, null);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task ImportTasks_InvalidIdempotencyKey_ReturnsBadRequest()
+    {
+        var controller = CreateTasksController(
+            new FakeTaskService(),
+            new Claim(ClaimTypes.NameIdentifier, "1"));
+
+        var file = CreateCsvFile("Title\nTest task");
+
+        var result = await controller.Import(file, "invalid-key");
+
+        Assert.IsType<BadRequestObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task ImportTasks_NonCsvFile_ReturnsBadRequest()
+    {
+        var controller = CreateTasksController(
+            new FakeTaskService(),
+            new Claim(ClaimTypes.NameIdentifier, "1"));
+
+        var file = CreateCsvFile("Title\nTest", "tasks.txt");
+
+        var result = await controller.Import(file, ValidIdempotencyKey);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task ImportTasks_MissingTitleColumn_ReturnsBadRequest()
+    {
+        var controller = CreateTasksController(
+            new FakeTaskService(),
+            new Claim(ClaimTypes.NameIdentifier, "1"));
+
+        var file = CreateCsvFile("Description\nSome description");
+
+        var result = await controller.Import(file, ValidIdempotencyKey);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task ImportTasks_ValidCsv_ReturnsOkAndImportsRows()
+    {
+        var service = new FakeTaskService();
+        var controller = CreateTasksController(
+            service,
+            new Claim(ClaimTypes.NameIdentifier, "1"));
+
+        const string csv = "Title,Description\nImported task,Test description";
+        var file = CreateCsvFile(csv);
+
+        var result = await controller.Import(file, ValidIdempotencyKey);
+
+        var response = Assert.IsType<OkObjectResult>(result);
+        Assert.Same(service.ImportResult, response.Value);
+        Assert.NotNull(service.ImportedRows);
+        Assert.Single(service.ImportedRows);
+        Assert.Equal("Imported task", service.ImportedRows[0].Title);
+        Assert.Equal(ValidIdempotencyKey, service.ImportedIdempotencyKey);
+        Assert.Equal(
+            Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(
+                    Encoding.UTF8.GetBytes(csv))),
+            service.ImportedRequestHash);
+    }
+
+    [Fact]
+    public async Task ImportTasks_WithoutUserClaim_ReturnsUnauthorized()
+    {
+        var controller = CreateTasksController(new FakeTaskService());
+
+        var file = CreateCsvFile("Title\nTest task");
+
+        var result = await controller.Import(file, ValidIdempotencyKey);
+
+        Assert.IsType<UnauthorizedResult>(result);
     }
 
     [Fact]

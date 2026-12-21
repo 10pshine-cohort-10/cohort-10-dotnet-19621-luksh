@@ -9,6 +9,8 @@ import {
   updateTaskStatus,
   deleteTask,
   getCategories,
+  exportTasks,
+  importTasks,
 } from './tasks'
 
 vi.mock('./client', () => ({
@@ -85,5 +87,87 @@ describe('Task API', () => {
     client.get.mockResolvedValue({ data: [{ id: 1, name: 'Work' }] })
     await expect(getCategories()).resolves.toEqual([{ id: 1, name: 'Work' }])
     expect(client.get).toHaveBeenCalledWith('/categories')
+  })
+
+  it('exports tasks as a blob with the captured session token', async () => {
+    const blob = new Blob(['Title\nTest Task'], { type: 'text/csv' })
+    const token = 'captured-session-token'
+
+    client.get.mockResolvedValue({ data: blob })
+
+    await expect(exportTasks(token)).resolves.toBe(blob)
+
+    expect(client.get).toHaveBeenCalledWith('/tasks/export', {
+      responseType: 'blob',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    })
+  })
+
+  it('does not attach an authorization token when no token is provided for export', async () => {
+    const blob = new Blob(['Title\nTest Task'], { type: 'text/csv' })
+
+    client.get.mockResolvedValue({ data: blob })
+
+    await exportTasks(null)
+
+    expect(client.get).toHaveBeenCalledWith('/tasks/export', {
+      responseType: 'blob',
+      headers: {
+        Authorization: null,
+      },
+    })
+  })
+
+  it('imports a CSV file with the session token and idempotency key', async () => {
+    const file = new File(['Title\nTest Task'], 'tasks.csv', {
+      type: 'text/csv',
+    })
+    const token = 'captured-session-token'
+    const idempotencyKey = '123e4567-e89b-42d3-a456-426614174000'
+    const result = { imported: 1, errors: [] }
+
+    client.post.mockResolvedValue({ data: result })
+
+    await expect(
+      importTasks(file, token, idempotencyKey),
+    ).resolves.toEqual(result)
+
+    expect(client.post).toHaveBeenCalledWith(
+      '/tasks/import',
+      expect.any(FormData),
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Idempotency-Key': idempotencyKey,
+        },
+      },
+    )
+
+    const formData = client.post.mock.calls[0][1]
+    expect(formData.get('file')).toBe(file)
+  })
+
+  it('does not attach an authorization token when no token is provided', async () => {
+    const file = new File(['Title\nTest Task'], 'tasks.csv', {
+      type: 'text/csv',
+    })
+    const idempotencyKey = '123e4567-e89b-42d3-a456-426614174000'
+
+    client.post.mockResolvedValue({ data: { imported: 1, errors: [] } })
+
+    await importTasks(file, null, idempotencyKey)
+
+    expect(client.post).toHaveBeenCalledWith(
+      '/tasks/import',
+      expect.any(FormData),
+      {
+        headers: {
+          Authorization: null,
+          'Idempotency-Key': idempotencyKey,
+        },
+      },
+    )
   })
 })

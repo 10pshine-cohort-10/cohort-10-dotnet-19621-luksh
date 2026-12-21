@@ -17,7 +17,7 @@ namespace TaskManagement.Api.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.0")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -41,6 +41,42 @@ namespace TaskManagement.Api.Migrations
                         .IsUnique();
 
                     b.ToTable("Categories");
+                });
+
+            modelBuilder.Entity("TaskManagement.Api.Models.TaskImportReceipt", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("ResponseJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.ToTable("TaskImportReceipts");
                 });
 
             modelBuilder.Entity("TaskManagement.Api.Models.TaskItem", b =>
@@ -129,6 +165,17 @@ namespace TaskManagement.Api.Migrations
                     b.ToTable("Users");
                 });
 
+            modelBuilder.Entity("TaskManagement.Api.Models.TaskImportReceipt", b =>
+                {
+                    b.HasOne("TaskManagement.Api.Models.User", "User")
+                        .WithMany("TaskImportReceipts")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("TaskManagement.Api.Models.TaskItem", b =>
                 {
                     b.HasOne("TaskManagement.Api.Models.User", "AssignedToUser")
@@ -154,6 +201,8 @@ namespace TaskManagement.Api.Migrations
             modelBuilder.Entity("TaskManagement.Api.Models.User", b =>
                 {
                     b.Navigation("AssignedTasks");
+
+                    b.Navigation("TaskImportReceipts");
                 });
 #pragma warning restore 612, 618
         }

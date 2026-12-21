@@ -1,13 +1,27 @@
-
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import TaskListPage from './TaskListPage'
+import { exportTasks, importTasks } from '../api/tasks'
+
+const OriginalURL = globalThis.URL
+const TEST_SESSION_TOKEN = 'test-session-token'
 
 const mocks = vi.hoisted(() => ({
   useApi: vi.fn(),
   useAuth: vi.fn(),
+}))
+
+vi.mock('../api/tasks', () => ({
+  exportTasks: vi.fn(),
+  importTasks: vi.fn(),
+  getCategories: vi.fn(),
+  getTasks: vi.fn(),
+}))
+
+vi.mock('../api/errors', () => ({
+  getErrorMessage: (error) => error?.message || 'Something went wrong',
 }))
 
 vi.mock('../api/useApi', () => ({
@@ -76,11 +90,22 @@ describe('TaskListPage', () => {
       error: null,
     }
 
-    mocks.useAuth.mockReturnValue({ isAdmin: false })
+    mocks.useAuth.mockReturnValue({
+      isAdmin: false,
+      token: TEST_SESSION_TOKEN,
+    })
 
     mocks.useApi.mockImplementation((fetcher, key) => {
       return key === 'categories' ? categoriesResult : tasksResult
     })
+
+    vi.stubGlobal(
+      'URL',
+      class extends OriginalURL {
+        static createObjectURL = vi.fn(() => 'blob:test-url')
+        static revokeObjectURL = vi.fn()
+      },
+    )
   })
 
   it('renders the page title and New task button', () => {
@@ -190,7 +215,10 @@ describe('TaskListPage', () => {
   })
 
   it('shows the Assigned to column for an admin', () => {
-    mocks.useAuth.mockReturnValue({ isAdmin: true })
+    mocks.useAuth.mockReturnValue({
+      isAdmin: true,
+      token: TEST_SESSION_TOKEN,
+    })
 
     renderPage()
 
@@ -325,5 +353,160 @@ describe('TaskListPage', () => {
         '/tasks',
       )
     })
+  })
+
+  it('exports tasks and shows a success message', async () => {
+    const user = userEvent.setup()
+    const blob = new Blob(['Title\nTest task'], { type: 'text/csv' })
+    exportTasks.mockResolvedValue(blob)
+
+    renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }))
+
+    await waitFor(() => {
+      expect(exportTasks).toHaveBeenCalledWith(TEST_SESSION_TOKEN)
+      expect(
+        screen.getByText('Tasks exported successfully.'),
+      ).toBeInTheDocument()
+    })
+
+    expect(URL.createObjectURL).toHaveBeenCalledWith(blob)
+  })
+
+  it('does not download an export after the account session changes', async () => {
+    const user = userEvent.setup()
+    const blob = new Blob(['Title\nTest task'], { type: 'text/csv' })
+    let resolveExport
+
+    exportTasks.mockReturnValue(
+      new Promise((resolve) => {
+        resolveExport = resolve
+      }),
+    )
+
+    const page = renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }))
+
+    expect(exportTasks).toHaveBeenCalledWith(TEST_SESSION_TOKEN)
+
+    mocks.useAuth.mockReturnValue({
+      isAdmin: false,
+      token: 'different-session-token',
+    })
+
+    page.rerender(
+      <MemoryRouter initialEntries={['/tasks']}>
+        <Routes>
+          <Route path="*" element={<TaskListPage />} />
+        </Routes>
+        <LocationDisplay />
+      </MemoryRouter>,
+    )
+
+    await act(async () => {
+      resolveExport(blob)
+    })
+
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+    expect(
+      screen.queryByText('Tasks exported successfully.'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('does not download an export after the page unmounts', async () => {
+    const user = userEvent.setup()
+    const blob = new Blob(['Title\nTest task'], { type: 'text/csv' })
+    let resolveExport
+
+    exportTasks.mockReturnValue(
+      new Promise((resolve) => {
+        resolveExport = resolve
+      }),
+    )
+
+    const page = renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }))
+
+    expect(exportTasks).toHaveBeenCalledWith(TEST_SESSION_TOKEN)
+
+    page.unmount()
+
+    await act(async () => {
+      resolveExport(blob)
+    })
+
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it('shows an error when CSV export fails', async () => {
+    const user = userEvent.setup()
+    exportTasks.mockRejectedValue(new Error('Export failed'))
+
+    renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }))
+
+    expect(await screen.findByText('Export failed')).toBeInTheDocument()
+  })
+
+  it('imports a CSV file and shows the result', async () => {
+    const user = userEvent.setup()
+    const result = { imported: 2, errors: [] }
+    importTasks.mockResolvedValue(result)
+
+    renderPage()
+
+    const file = new File(['Title\nTest task'], 'tasks.csv', {
+      type: 'text/csv',
+    })
+
+    const fileInput = document.querySelector('input[type="file"]')
+    await user.upload(fileInput, file)
+
+    await waitFor(() => {
+      expect(importTasks).toHaveBeenCalledWith(
+        file,
+        TEST_SESSION_TOKEN,
+        expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+        ),
+      )
+      expect(
+        screen.getByText('2 task(s) imported successfully. 0 row(s) rejected.'),
+      ).toBeInTheDocument()
+    })
+  })
+
+  it('shows rejected rows after CSV import', async () => {
+    const user = userEvent.setup()
+    importTasks.mockResolvedValue({
+      imported: 1,
+      errors: [{ row: 3, message: 'Title is required.' }],
+    })
+
+    renderPage()
+
+    const file = new File(['Title\nTest task'], 'tasks.csv', {
+      type: 'text/csv',
+    })
+
+    const fileInput = document.querySelector('input[type="file"]')
+    await user.upload(fileInput, file)
+
+    expect(
+      await screen.findByText('1 task(s) imported successfully. 1 row(s) rejected.'),
+    ).toBeInTheDocument()
+
+    expect(importTasks).toHaveBeenCalledWith(
+      file,
+      TEST_SESSION_TOKEN,
+      expect.stringMatching(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+      ),
+    )
+    expect(screen.getByText(/Row 3: Title is required\./i)).toBeInTheDocument()
   })
 })

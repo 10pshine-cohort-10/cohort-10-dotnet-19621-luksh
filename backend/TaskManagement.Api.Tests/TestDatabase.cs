@@ -27,7 +27,14 @@ public sealed class TestDatabase : IDisposable
 
     public async Task<User> AddUserAsync(string email, UserRole role = UserRole.User)
     {
-        var user = new User { Name = email, Email = email, PasswordHash = "hash", Role = role };
+        var user = new User
+        {
+            Name = email,
+            Email = email,
+            PasswordHash = "hash",
+            Role = role
+        };
+
         Context.Users.Add(user);
         await Context.SaveChangesAsync();
         return user;

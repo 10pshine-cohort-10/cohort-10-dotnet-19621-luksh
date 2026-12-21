@@ -1,17 +1,34 @@
-
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import client, { TOKEN_KEY, tokenStorage } from '../api/client'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import client, { SESSION_KEY, TOKEN_KEY, tokenStorage } from '../api/client'
 
 const USER_KEY = 'user'
 const AuthContext = createContext(null)
 
 function readStoredSession() {
   try {
-    const token = tokenStorage.get()
-    const raw = localStorage.getItem(USER_KEY)
-    const user = raw ? JSON.parse(raw) : null
+    const atomicSession = localStorage.getItem(SESSION_KEY)
 
-    return { token, user }
+    if (atomicSession) {
+      const parsed = JSON.parse(atomicSession)
+
+      return {
+        token: parsed.token ?? null,
+        user: parsed.user ?? null,
+      }
+    }
+
+    return {
+      token: tokenStorage.get(),
+      user: tokenStorage.getUser(),
+    }
   } catch {
     return { token: null, user: null }
   }
@@ -38,9 +55,13 @@ export function AuthProvider({ children }) {
   }, [])
 
   useEffect(() => {
-    // Synchronize this tab when another tab changes authentication.
     const handleStorage = (event) => {
-      if (event.key === null || event.key === TOKEN_KEY || event.key === USER_KEY) {
+      if (
+        event.key === null ||
+        event.key === SESSION_KEY ||
+        event.key === TOKEN_KEY ||
+        event.key === USER_KEY
+      ) {
         updateSession(readStoredSession())
       }
     }
@@ -51,14 +72,18 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const { data } = await client.post('/auth/login', { email, password })
-    const profile = { id: data.userId, name: data.name, email: data.email, role: data.role }
+
+    const profile = {
+      id: data.userId,
+      name: data.name,
+      email: data.email,
+      role: data.role,
+    }
 
     try {
-      tokenStorage.set(data.token)
-      localStorage.setItem(USER_KEY, JSON.stringify(profile))
+      tokenStorage.set(data.token, profile)
     } catch (error) {
-      tokenStorage.clear()
-      localStorage.removeItem(USER_KEY)
+      tokenStorage.clear(data.token)
       updateSession({ token: null, user: null })
       throw error
     }
@@ -72,14 +97,19 @@ export function AuthProvider({ children }) {
   }, [])
 
   const logout = useCallback(() => {
-    tokenStorage.clear()
-    localStorage.removeItem(USER_KEY)
+    const tokenBeingLoggedOut = sessionRef.current.token
+
+    // Clear shared storage only if it still belongs to this session.
+    tokenStorage.clear(tokenBeingLoggedOut)
+
+    // Always log out this tab, even if another tab has a newer session.
     updateSession({ token: null, user: null })
   }, [updateSession])
 
   const value = useMemo(
     () => ({
       user: session.user,
+      token: session.token,
       sessionVersion,
       isAuthenticated: Boolean(session.user && session.token),
       isAdmin: session.user?.role === 'Admin',
@@ -96,8 +126,10 @@ export function AuthProvider({ children }) {
 // eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const context = useContext(AuthContext)
+
   if (!context) {
     throw new Error('useAuth must be used within AuthProvider')
   }
+
   return context
 }

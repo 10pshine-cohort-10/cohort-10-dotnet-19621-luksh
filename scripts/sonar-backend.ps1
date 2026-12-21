@@ -1,3 +1,4 @@
+
 param(
     [string]$HostUrl = "http://localhost:9000",
     [string]$ProjectKey = "task-management-backend"
@@ -13,16 +14,23 @@ Push-Location $root
 $scannerStarted = $false
 
 try {
-    # Generate coverage before starting SonarScanner.
-    Remove-Item backend\TaskManagement.Api.Tests\TestResults -Recurse -Force -ErrorAction SilentlyContinue
+    $testResults = "backend\TaskManagement.Api.Tests\TestResults"
+    $diagnosticLog = "vstest-sonar-backend.log"
 
-    dotnet test backend\TaskManagement.Api.Tests\TaskManagement.Api.Tests.csproj --collect:"XPlat Code Coverage;Format=opencover"
+    # Remove previous coverage results and diagnostic logs.
+    Remove-Item $testResults -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item $diagnosticLog -Force -ErrorAction SilentlyContinue
+
+    # Generate OpenCover coverage with diagnostic logging.
+    dotnet test backend\TaskManagement.Api.Tests\TaskManagement.Api.Tests.csproj `
+        --collect:"XPlat Code Coverage;Format=opencover" `
+        --diag:.\$diagnosticLog
 
     if ($LASTEXITCODE -ne 0) {
         throw "Backend tests failed."
     }
 
-    $coverageFiles = Get-ChildItem backend\TaskManagement.Api.Tests\TestResults -Recurse -Filter coverage.opencover.xml
+    $coverageFiles = Get-ChildItem $testResults -Recurse -Filter coverage.opencover.xml
 
     if (-not $coverageFiles) {
         throw "No OpenCover report was generated."
@@ -36,13 +44,13 @@ try {
 
         if ([int]$summary.numSequencePoints -gt 0) {
             $validCoverage = $true
-            Write-Host "Valid coverage report: $($file.FullName)"
+            Write-Host "Valid coverage report: $($file.FullName)" -ForegroundColor Green
             $summary | Format-List
         }
     }
 
     if (-not $validCoverage) {
-        throw "Coverage reports are empty. Sonar scan will not start."
+        throw "Coverage reports are empty. Check $diagnosticLog and its DataCollector log."
     }
 
     # Start SonarScanner only after valid coverage exists.

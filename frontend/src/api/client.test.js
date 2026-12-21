@@ -94,6 +94,36 @@ describe('API client', () => {
       expect(result.headers.Authorization).toBeUndefined()
       expect(result).toBe(config)
     })
+
+    it('preserves an explicitly supplied authorization header', () => {
+      tokenStorage.set('other-tab-token')
+
+      const config = {
+        headers: {
+          Authorization: 'Bearer captured-session-token',
+        },
+      }
+
+      const result = mockRequestHandler(config)
+
+      expect(result.headers.Authorization).toBe(
+        'Bearer captured-session-token',
+      )
+    })
+
+    it('preserves an explicitly supplied null authorization header', () => {
+      tokenStorage.set('other-tab-token')
+
+      const config = {
+        headers: {
+          Authorization: null,
+        },
+      }
+
+      const result = mockRequestHandler(config)
+
+      expect(result.headers.Authorization).toBe(null)
+    })
   })
 
   describe('response interceptor', () => {

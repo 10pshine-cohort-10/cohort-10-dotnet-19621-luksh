@@ -7,9 +7,12 @@ vi.mock('../api/client', () => ({
   default: { post: vi.fn() },
   tokenStorage: {
     get: vi.fn(),
+    getUser: vi.fn(),
     set: vi.fn(),
     clear: vi.fn(),
   },
+  SESSION_KEY: 'session',
+  TOKEN_KEY: 'token',
 }))
 
 describe('AuthContext', () => {
@@ -18,48 +21,60 @@ describe('AuthContext', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
+
     tokenStorage.get.mockReturnValue(null)
+    tokenStorage.getUser.mockReturnValue(null)
+
+    tokenStorage.set.mockImplementation((token, user) => {
+      localStorage.setItem('token', token)
+      localStorage.setItem('user', JSON.stringify(user))
+    })
+
+    tokenStorage.clear.mockImplementation(() => {
+      localStorage.removeItem('token')
+      localStorage.removeItem('user')
+    })
   })
 
   it('starts unauthenticated when no user is stored', () => {
     const { result } = renderHook(() => useAuth(), { wrapper })
 
     expect(result.current.user).toBe(null)
+    expect(result.current.token).toBe(null)
     expect(result.current.isAuthenticated).toBe(false)
     expect(result.current.isAdmin).toBe(false)
   })
 
-  it('loads stored user from localStorage', () => {
-    tokenStorage.get.mockReturnValue('stored-token')
+  it('loads stored user and token from storage', () => {
+    const user = {
+      id: 1,
+      name: 'Admin',
+      email: 'admin@example.com',
+      role: 'Admin',
+    }
 
-    localStorage.setItem(
-      'user',
-      JSON.stringify({
-        id: 1,
-        name: 'Admin',
-        email: 'admin@example.com',
-        role: 'Admin',
-      }),
-    )
+    tokenStorage.get.mockReturnValue('stored-token')
+    tokenStorage.getUser.mockReturnValue(user)
 
     const { result } = renderHook(() => useAuth(), { wrapper })
 
     expect(result.current.user.name).toBe('Admin')
+    expect(result.current.token).toBe('stored-token')
     expect(result.current.isAuthenticated).toBe(true)
     expect(result.current.isAdmin).toBe(true)
   })
 
   it('handles invalid stored user data', () => {
-    tokenStorage.get.mockReturnValue('stored-token')
-    localStorage.setItem('user', '{invalid json')
+    localStorage.setItem('session', '{invalid json')
 
     const { result } = renderHook(() => useAuth(), { wrapper })
 
     expect(result.current.user).toBe(null)
+    expect(result.current.token).toBe(null)
     expect(result.current.isAuthenticated).toBe(false)
   })
 
-  it('logs in and stores user details', async () => {
+  it('logs in and stores user details and token', async () => {
     client.post.mockResolvedValue({
       data: {
         token: 'test-token',
@@ -73,12 +88,19 @@ describe('AuthContext', () => {
     const { result } = renderHook(() => useAuth(), { wrapper })
 
     let profile
+
     await act(async () => {
       profile = await result.current.login('test@example.com', 'password')
     })
 
-    expect(tokenStorage.set).toHaveBeenCalledWith('test-token')
+    expect(tokenStorage.set).toHaveBeenCalledWith('test-token', {
+      id: 1,
+      name: 'Test User',
+      email: 'test@example.com',
+      role: 'User',
+    })
     expect(profile.name).toBe('Test User')
+    expect(result.current.token).toBe('test-token')
     expect(result.current.isAuthenticated).toBe(true)
     expect(result.current.isAdmin).toBe(false)
     expect(JSON.parse(localStorage.getItem('user')).email).toBe('test@example.com')
@@ -102,14 +124,19 @@ describe('AuthContext', () => {
 
   it('logs out and clears stored data', () => {
     localStorage.setItem('user', JSON.stringify({ name: 'Test' }))
+    localStorage.setItem('token', 'test-token')
+
+    tokenStorage.get.mockReturnValue('test-token')
+    tokenStorage.getUser.mockReturnValue({ name: 'Test' })
 
     const { result } = renderHook(() => useAuth(), { wrapper })
 
     act(() => result.current.logout())
 
-    expect(tokenStorage.clear).toHaveBeenCalled()
+    expect(tokenStorage.clear).toHaveBeenCalledWith('test-token')
     expect(localStorage.getItem('user')).toBe(null)
     expect(result.current.user).toBe(null)
+    expect(result.current.token).toBe(null)
     expect(result.current.isAuthenticated).toBe(false)
   })
 
