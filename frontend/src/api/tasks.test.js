@@ -89,14 +89,34 @@ describe('Task API', () => {
     expect(client.get).toHaveBeenCalledWith('/categories')
   })
 
-  it('exports tasks as a blob', async () => {
+  it('exports tasks as a blob with the captured session token', async () => {
     const blob = new Blob(['Title\nTest Task'], { type: 'text/csv' })
+    const token = 'captured-session-token'
+
     client.get.mockResolvedValue({ data: blob })
 
-    await expect(exportTasks()).resolves.toBe(blob)
+    await expect(exportTasks(token)).resolves.toBe(blob)
 
     expect(client.get).toHaveBeenCalledWith('/tasks/export', {
       responseType: 'blob',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    })
+  })
+
+  it('does not attach an authorization token when no token is provided for export', async () => {
+    const blob = new Blob(['Title\nTest Task'], { type: 'text/csv' })
+
+    client.get.mockResolvedValue({ data: blob })
+
+    await exportTasks(null)
+
+    expect(client.get).toHaveBeenCalledWith('/tasks/export', {
+      responseType: 'blob',
+      headers: {
+        Authorization: null,
+      },
     })
   })
 

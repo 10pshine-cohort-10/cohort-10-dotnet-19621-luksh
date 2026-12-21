@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Alert,
   Box,
@@ -73,6 +73,21 @@ export default function TaskListPage() {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const fileInputRef = useRef(null)
+  const mountedRef = useRef(false)
+  const tokenRef = useRef(token)
+
+  useEffect(() => {
+    tokenRef.current = token
+  }, [token])
+
+  useEffect(() => {
+    mountedRef.current = true
+
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
   const [refreshCount, setRefreshCount] = useState(0)
   const [exporting, setExporting] = useState(false)
   const [importing, setImporting] = useState(false)
@@ -126,11 +141,27 @@ export default function TaskListPage() {
   }
 
   const handleExport = async () => {
+    const exportToken = token
+
+    if (!exportToken) {
+      setTransferMessage({
+        severity: 'error',
+        message: 'Your session has expired. Please log in again.',
+      })
+      return
+    }
+
     setExporting(true)
     setTransferMessage(null)
 
+    const isCurrentSession = () =>
+      mountedRef.current && tokenRef.current === exportToken
+
     try {
-      const blob = await exportTasks()
+      const blob = await exportTasks(exportToken)
+
+      if (!isCurrentSession()) return
+
       const url = window.URL.createObjectURL(blob)
       const link = document.createElement('a')
 
@@ -146,12 +177,16 @@ export default function TaskListPage() {
         message: 'Tasks exported successfully.',
       })
     } catch (error) {
+      if (!isCurrentSession()) return
+
       setTransferMessage({
         severity: 'error',
         message: getErrorMessage(error),
       })
     } finally {
-      setExporting(false)
+      if (mountedRef.current) {
+        setExporting(false)
+      }
     }
   }
 

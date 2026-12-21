@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import TaskListPage from './TaskListPage'
 import { exportTasks, importTasks } from '../api/tasks'
 
@@ -365,13 +365,80 @@ describe('TaskListPage', () => {
     await user.click(screen.getByRole('button', { name: 'Export CSV' }))
 
     await waitFor(() => {
-      expect(exportTasks).toHaveBeenCalledOnce()
+      expect(exportTasks).toHaveBeenCalledWith(TEST_SESSION_TOKEN)
       expect(
         screen.getByText('Tasks exported successfully.'),
       ).toBeInTheDocument()
     })
 
     expect(URL.createObjectURL).toHaveBeenCalledWith(blob)
+  })
+
+  it('does not download an export after the account session changes', async () => {
+    const user = userEvent.setup()
+    const blob = new Blob(['Title\nTest task'], { type: 'text/csv' })
+    let resolveExport
+
+    exportTasks.mockReturnValue(
+      new Promise((resolve) => {
+        resolveExport = resolve
+      }),
+    )
+
+    const page = renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }))
+
+    expect(exportTasks).toHaveBeenCalledWith(TEST_SESSION_TOKEN)
+
+    mocks.useAuth.mockReturnValue({
+      isAdmin: false,
+      token: 'different-session-token',
+    })
+
+    page.rerender(
+      <MemoryRouter initialEntries={['/tasks']}>
+        <Routes>
+          <Route path="*" element={<TaskListPage />} />
+        </Routes>
+        <LocationDisplay />
+      </MemoryRouter>,
+    )
+
+    await act(async () => {
+      resolveExport(blob)
+    })
+
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+    expect(
+      screen.queryByText('Tasks exported successfully.'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('does not download an export after the page unmounts', async () => {
+    const user = userEvent.setup()
+    const blob = new Blob(['Title\nTest task'], { type: 'text/csv' })
+    let resolveExport
+
+    exportTasks.mockReturnValue(
+      new Promise((resolve) => {
+        resolveExport = resolve
+      }),
+    )
+
+    const page = renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }))
+
+    expect(exportTasks).toHaveBeenCalledWith(TEST_SESSION_TOKEN)
+
+    page.unmount()
+
+    await act(async () => {
+      resolveExport(blob)
+    })
+
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
   })
 
   it('shows an error when CSV export fails', async () => {

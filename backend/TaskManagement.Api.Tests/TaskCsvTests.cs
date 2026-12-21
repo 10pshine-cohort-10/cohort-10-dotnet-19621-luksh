@@ -102,6 +102,37 @@ public class TaskCsvTests
     }
 
     [Fact]
+    public void Parse_RecognizesApplicationExportMarkerAfterHeaderReordering()
+    {
+        var csv =
+            "Description,Title [TaskManagement CSV v1],Status\n" +
+            "Test description,'=1+1,Pending";
+
+        var result = TaskCsv.Parse(csv);
+        var row = Assert.Single(result);
+
+        Assert.Equal("=1+1", row.Title);
+        Assert.Equal("Test description", row.Description);
+        Assert.Equal("Pending", row.Status);
+    }
+
+    [Fact]
+    public void Parse_RejectsRecordsWithTooManyColumns()
+    {
+        var headers = string.Join(
+            ",",
+            Enumerable.Range(1, 65).Select(i => $"Column{i}"));
+
+        var csv = $"Title,{headers}";
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => TaskCsv.Parse(csv));
+
+        Assert.Contains("too many columns", exception.Message);
+        Assert.Contains("64", exception.Message);
+    }
+
+    [Fact]
     public void Parse_PreservesPhysicalRowNumbersAfterBlankLines()
     {
         var csv =

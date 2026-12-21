@@ -8,6 +8,8 @@ public static class TaskCsv
 {
     public const int MaxRows = 500;
 
+    private const int MaxColumns = 64;
+
     private const string ExportTitleHeader =
         "Title [TaskManagement CSV v1]";
 
@@ -69,16 +71,17 @@ public static class TaskCsv
             throw new ArgumentException("CSV file is empty.");
         }
 
-        var isApplicationExport =
-            records[0].Count > 0 &&
+        var markerIndex = records[0].FindIndex(header =>
             string.Equals(
-                records[0][0].Trim(),
+                header.Trim(),
                 ExportTitleHeader,
-                StringComparison.Ordinal);
+                StringComparison.Ordinal));
+
+        var isApplicationExport = markerIndex >= 0;
 
         if (isApplicationExport)
         {
-            records[0][0] = "Title";
+            records[0][markerIndex] = "Title";
         }
 
         var headers = BuildHeaders(records[0]);
@@ -342,6 +345,13 @@ public static class TaskCsv
 
     private static void AddField(CsvParserState parser)
     {
+        if (parser.Record.Count >= MaxColumns)
+        {
+            throw new ArgumentException(
+                $"CSV row {parser.RecordStartLine} contains too many columns. " +
+                $"Maximum allowed is {MaxColumns}.");
+        }
+
         parser.Record.Add(parser.Field.ToString());
         parser.Field.Clear();
     }

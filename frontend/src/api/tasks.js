@@ -31,8 +31,15 @@ export const deleteTask = (id) => client.delete(`/tasks/${id}`)
 export const getCategories = () =>
   client.get('/categories').then((response) => response.data)
 
-export const exportTasks = () =>
-  client.get('/tasks/export', { responseType: 'blob' }).then((response) => response.data)
+export const exportTasks = (token) =>
+  client
+    .get('/tasks/export', {
+      responseType: 'blob',
+      headers: {
+        Authorization: token ? `Bearer ${token}` : null,
+      },
+    })
+    .then((response) => response.data)
 
 export const importTasks = (file, token) => {
   const formData = new FormData()
