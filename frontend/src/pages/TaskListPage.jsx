@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from 'react'
 import { sha256 } from 'js-sha256'
 import {
@@ -34,6 +33,7 @@ import { formatDate } from '../utils/format'
 
 const ALL = 'all'
 const MAX_SEARCH_LENGTH = 100
+const MAX_IMPORT_BYTES = 1024 * 1024
 
 const createIdempotencyKey = () => {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
@@ -89,7 +89,8 @@ export default function TaskListPage() {
   const fileInputRef = useRef(null)
   const mountedRef = useRef(false)
   const tokenRef = useRef(token)
-  const pendingImportRef = useRef(null)
+  const importLockRef = useRef(false)
+  const pendingImportsRef = useRef(new Map())
 
   useEffect(() => {
     tokenRef.current = token
@@ -213,6 +214,14 @@ export default function TaskListPage() {
 
     if (!file) return
 
+    if (file.size > MAX_IMPORT_BYTES) {
+      setTransferMessage({
+        severity: 'error',
+        message: 'The file is larger than 1 MB.',
+      })
+      return
+    }
+
     if (!importToken) {
       setTransferMessage({
         severity: 'error',
@@ -221,46 +230,48 @@ export default function TaskListPage() {
       return
     }
 
-    let fileFingerprint
-
-    try {
-      fileFingerprint = sha256(await file.arrayBuffer())
-    } catch {
-      setTransferMessage({
-        severity: 'error',
-        message: 'Could not read the selected file.',
-      })
+    if (importLockRef.current) {
       return
     }
 
-    if (!mountedRef.current || tokenRef.current !== importToken) return
-
-    const pendingImport = pendingImportRef.current
-
-    const idempotencyKey =
-      pendingImport?.fileFingerprint === fileFingerprint
-        ? pendingImport.key
-        : createIdempotencyKey()
-
-    pendingImportRef.current = {
-      fileFingerprint,
-      key: idempotencyKey,
-    }
-
+    importLockRef.current = true
     setImporting(true)
     setTransferMessage(null)
+
+    let fileFingerprint = null
 
     const isCurrentSession = () =>
       mountedRef.current && tokenRef.current === importToken
 
     try {
+      try {
+        fileFingerprint = sha256(await file.arrayBuffer())
+      } catch {
+        if (isCurrentSession()) {
+          setTransferMessage({
+            severity: 'error',
+            message: 'Could not read the selected file.',
+          })
+        }
+        return
+      }
+
+      if (!isCurrentSession()) return
+
+      let idempotencyKey = pendingImportsRef.current.get(fileFingerprint)
+
+      if (!idempotencyKey) {
+        idempotencyKey = createIdempotencyKey()
+        pendingImportsRef.current.set(fileFingerprint, idempotencyKey)
+      }
+
       const result = await importTasks(
         file,
         importToken,
         idempotencyKey,
       )
 
-      pendingImportRef.current = null
+      pendingImportsRef.current.delete(fileFingerprint)
 
       if (!isCurrentSession()) return
 
@@ -274,8 +285,10 @@ export default function TaskListPage() {
         errors: result.errors ?? [],
       })
     } catch (error) {
-      if (error.response && error.response.status < 500) {
-        pendingImportRef.current = null
+      const status = error?.response?.status
+
+      if (fileFingerprint && status && status < 500) {
+        pendingImportsRef.current.delete(fileFingerprint)
       }
 
       if (!isCurrentSession()) return
@@ -285,6 +298,8 @@ export default function TaskListPage() {
         message: getErrorMessage(error),
       })
     } finally {
+      importLockRef.current = false
+
       if (mountedRef.current) {
         setImporting(false)
       }

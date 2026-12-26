@@ -1,10 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { AuthProvider, useAuth } from './AuthContext'
-import client, { tokenStorage } from '../api/client'
+import client, {
+  AUTH_SESSION_EXPIRED_EVENT,
+  tokenStorage,
+} from '../api/client'
 
 vi.mock('../api/client', () => ({
   default: { post: vi.fn() },
+  AUTH_SESSION_EXPIRED_EVENT: 'auth:session-expired',
   tokenStorage: {
     get: vi.fn(),
     getUser: vi.fn(),
@@ -138,6 +142,32 @@ describe('AuthContext', () => {
     expect(result.current.user).toBe(null)
     expect(result.current.token).toBe(null)
     expect(result.current.isAuthenticated).toBe(false)
+  })
+
+  it('clears the React session when the API client reports an expired session', () => {
+    const user = {
+      id: 1,
+      name: 'Test User',
+      email: 'test@example.com',
+      role: 'User',
+    }
+
+    tokenStorage.get.mockReturnValue('test-token')
+    tokenStorage.getUser.mockReturnValue(user)
+
+    const { result } = renderHook(() => useAuth(), { wrapper })
+
+    expect(result.current.token).toBe('test-token')
+    expect(result.current.isAuthenticated).toBe(true)
+
+    act(() => {
+      window.dispatchEvent(new Event(AUTH_SESSION_EXPIRED_EVENT))
+    })
+
+    expect(result.current.token).toBe(null)
+    expect(result.current.user).toBe(null)
+    expect(result.current.isAuthenticated).toBe(false)
+    expect(result.current.sessionVersion).toBe(1)
   })
 
   it('throws when used outside AuthProvider', () => {

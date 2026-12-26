@@ -7,7 +7,12 @@ import {
   useRef,
   useState,
 } from 'react'
-import client, { SESSION_KEY, TOKEN_KEY, tokenStorage } from '../api/client'
+import client, {
+  AUTH_SESSION_EXPIRED_EVENT,
+  SESSION_KEY,
+  TOKEN_KEY,
+  tokenStorage,
+} from '../api/client'
 
 const USER_KEY = 'user'
 const AuthContext = createContext(null)
@@ -66,8 +71,23 @@ export function AuthProvider({ children }) {
       }
     }
 
+    const handleSessionExpired = () => {
+      updateSession({ token: null, user: null })
+    }
+
     window.addEventListener('storage', handleStorage)
-    return () => window.removeEventListener('storage', handleStorage)
+    window.addEventListener(
+      AUTH_SESSION_EXPIRED_EVENT,
+      handleSessionExpired,
+    )
+
+    return () => {
+      window.removeEventListener('storage', handleStorage)
+      window.removeEventListener(
+        AUTH_SESSION_EXPIRED_EVENT,
+        handleSessionExpired,
+      )
+    }
   }, [updateSession])
 
   const login = useCallback(async (email, password) => {
@@ -99,10 +119,7 @@ export function AuthProvider({ children }) {
   const logout = useCallback(() => {
     const tokenBeingLoggedOut = sessionRef.current.token
 
-    // Clear shared storage only if it still belongs to this session.
     tokenStorage.clear(tokenBeingLoggedOut)
-
-    // Always log out this tab, even if another tab has a newer session.
     updateSession({ token: null, user: null })
   }, [updateSession])
 

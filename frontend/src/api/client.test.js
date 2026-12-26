@@ -5,6 +5,7 @@ const {
   mockResponseSuccess,
   mockResponseError,
   mockLocationAssign,
+  mockDispatchEvent,
   mockAxiosClient,
   mockAxiosCreateConfig,
 } = vi.hoisted(() => ({
@@ -12,6 +13,7 @@ const {
   mockResponseSuccess: vi.fn(),
   mockResponseError: vi.fn(),
   mockLocationAssign: vi.fn(),
+  mockDispatchEvent: vi.fn(),
   mockAxiosClient: {
     interceptors: {
       request: {
@@ -39,7 +41,11 @@ vi.mock('axios', () => ({
   },
 }))
 
-import client, { TOKEN_KEY, tokenStorage } from './client'
+import client, {
+  AUTH_SESSION_EXPIRED_EVENT,
+  TOKEN_KEY,
+  tokenStorage,
+} from './client'
 
 describe('API client', () => {
   beforeEach(() => {
@@ -180,6 +186,7 @@ describe('API client', () => {
 
       expect(tokenStorage.get()).toBe('new-token')
       expect(localStorage.getItem('user')).not.toBe(null)
+      expect(mockDispatchEvent).not.toHaveBeenCalled()
     })
 
     it('does not log out when the 401 has no matching authorization header', async () => {
@@ -197,13 +204,15 @@ describe('API client', () => {
 
       expect(tokenStorage.get()).toBe('current-token')
       expect(localStorage.getItem('user')).not.toBe(null)
+      expect(mockDispatchEvent).not.toHaveBeenCalled()
     })
 
-    it('clears the current session and redirects on a matching 401', async () => {
+    it('clears the current session, dispatches an event and redirects on a matching 401', async () => {
       tokenStorage.set('current-token')
       localStorage.setItem('user', JSON.stringify({ name: 'Test User' }))
 
       vi.stubGlobal('window', {
+        dispatchEvent: mockDispatchEvent,
         location: {
           assign: mockLocationAssign,
         },
@@ -222,6 +231,10 @@ describe('API client', () => {
 
       expect(tokenStorage.get()).toBe(null)
       expect(localStorage.getItem('user')).toBe(null)
+      expect(mockDispatchEvent).toHaveBeenCalledTimes(1)
+      expect(mockDispatchEvent.mock.calls[0][0].type).toBe(
+        AUTH_SESSION_EXPIRED_EVENT,
+      )
       expect(mockLocationAssign).toHaveBeenCalledWith('/login')
 
       vi.unstubAllGlobals()

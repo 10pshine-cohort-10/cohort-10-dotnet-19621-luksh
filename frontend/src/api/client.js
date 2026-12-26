@@ -2,6 +2,7 @@ import axios from 'axios'
 
 export const TOKEN_KEY = 'token'
 export const SESSION_KEY = 'session'
+export const AUTH_SESSION_EXPIRED_EVENT = 'auth:session-expired'
 
 const USER_KEY = 'user'
 const REQUEST_TIMEOUT_MS = 15000
@@ -50,7 +51,6 @@ export const tokenStorage = {
   },
 
   clear: (expectedToken) => {
-    // A stale tab must not clear a newer session created in another tab.
     if (
       expectedToken !== undefined &&
       tokenStorage.get() !== expectedToken
@@ -106,6 +106,11 @@ client.interceptors.response.use(
       sentAuthorization === `Bearer ${currentToken}`
     ) {
       tokenStorage.clear(currentToken)
+
+      window.dispatchEvent(
+        new Event(AUTH_SESSION_EXPIRED_EVENT),
+      )
+
       window.location.assign('/login')
     }
 
