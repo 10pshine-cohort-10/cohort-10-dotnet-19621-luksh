@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import TaskListPage from './TaskListPage'
 import { exportTasks, importTasks } from '../api/tasks'
-import { pendingImports } from '../api/pendingImports'
+import { clearPendingImports } from '../api/pendingImports'
 
 const OriginalURL = globalThis.URL
 const TEST_SESSION_TOKEN = 'test-session-token'
@@ -86,7 +86,7 @@ function clearStoredSession() {
 describe('TaskListPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    pendingImports.clear()
+    clearPendingImports()
 
     localStorage.clear()
     localStorage.setItem(

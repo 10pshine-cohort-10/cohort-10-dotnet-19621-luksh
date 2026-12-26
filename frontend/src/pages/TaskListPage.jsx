@@ -26,7 +26,7 @@ import {
 } from '../api/tasks'
 import { getErrorMessage } from '../api/errors'
 import { tokenStorage } from '../api/client'
-import { pendingImports } from '../api/pendingImports'
+import { beginImport } from '../api/pendingImports'
 import { useApi } from '../api/useApi'
 import { useAuth } from '../auth/AuthContext'
 import { PriorityChip, StatusChip } from '../components/TaskChips'
@@ -242,7 +242,8 @@ export default function TaskListPage() {
     setImporting(true)
     setTransferMessage(null)
 
-    let fileFingerprint = null
+    let importAttempt = null
+    let resolved = false
 
     const isCurrentSession = () =>
       mountedRef.current &&
@@ -250,6 +251,8 @@ export default function TaskListPage() {
       tokenStorage.get() === importToken
 
     try {
+      let fileFingerprint
+
       try {
         fileFingerprint = sha256(await file.arrayBuffer())
       } catch {
@@ -264,20 +267,21 @@ export default function TaskListPage() {
 
       if (!isCurrentSession()) return
 
-      let idempotencyKey = pendingImports.get(userId, fileFingerprint)
-
-      if (!idempotencyKey) {
-        idempotencyKey = createIdempotencyKey()
-        pendingImports.set(userId, fileFingerprint, idempotencyKey)
-      }
+      importAttempt = beginImport(
+        userId,
+        fileFingerprint,
+        createIdempotencyKey,
+      )
 
       const result = await importTasks(
         file,
         importToken,
-        idempotencyKey,
+        importAttempt.key,
       )
 
-      pendingImports.delete(userId, fileFingerprint)
+      // The server acknowledged the import. The key can be released
+      // once all overlapping attempts using it have settled.
+      resolved = true
 
       if (!isCurrentSession()) return
 
@@ -293,9 +297,9 @@ export default function TaskListPage() {
     } catch (error) {
       const status = error?.response?.status
 
-      if (fileFingerprint && status && status < 500) {
-        pendingImports.delete(userId, fileFingerprint)
-      }
+      // Keep the key for network errors and server errors so a retry
+      // can safely reuse the same idempotency key.
+      resolved = Boolean(status) && status < 500
 
       if (!isCurrentSession()) return
 
@@ -304,6 +308,7 @@ export default function TaskListPage() {
         message: getErrorMessage(error),
       })
     } finally {
+      importAttempt?.settle(resolved)
       importLockRef.current = false
 
       if (mountedRef.current) {
