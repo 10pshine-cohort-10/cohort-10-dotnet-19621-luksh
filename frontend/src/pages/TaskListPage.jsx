@@ -25,6 +25,8 @@ import {
   importTasks,
 } from '../api/tasks'
 import { getErrorMessage } from '../api/errors'
+import { tokenStorage } from '../api/client'
+import { pendingImports } from '../api/pendingImports'
 import { useApi } from '../api/useApi'
 import { useAuth } from '../auth/AuthContext'
 import { PriorityChip, StatusChip } from '../components/TaskChips'
@@ -83,14 +85,14 @@ function TaskSearchForm({ initialValue, onSearch }) {
 
 export default function TaskListPage() {
   const navigate = useNavigate()
-  const { isAdmin, token } = useAuth()
+  const { isAdmin, token, user } = useAuth()
+  const userId = user?.id ?? token
   const [searchParams, setSearchParams] = useSearchParams()
 
   const fileInputRef = useRef(null)
   const mountedRef = useRef(false)
   const tokenRef = useRef(token)
   const importLockRef = useRef(false)
-  const pendingImportsRef = useRef(new Map())
 
   useEffect(() => {
     tokenRef.current = token
@@ -171,7 +173,9 @@ export default function TaskListPage() {
     setTransferMessage(null)
 
     const isCurrentSession = () =>
-      mountedRef.current && tokenRef.current === exportToken
+      mountedRef.current &&
+      tokenRef.current === exportToken &&
+      tokenStorage.get() === exportToken
 
     try {
       const blob = await exportTasks(exportToken)
@@ -241,7 +245,9 @@ export default function TaskListPage() {
     let fileFingerprint = null
 
     const isCurrentSession = () =>
-      mountedRef.current && tokenRef.current === importToken
+      mountedRef.current &&
+      tokenRef.current === importToken &&
+      tokenStorage.get() === importToken
 
     try {
       try {
@@ -258,11 +264,11 @@ export default function TaskListPage() {
 
       if (!isCurrentSession()) return
 
-      let idempotencyKey = pendingImportsRef.current.get(fileFingerprint)
+      let idempotencyKey = pendingImports.get(userId, fileFingerprint)
 
       if (!idempotencyKey) {
         idempotencyKey = createIdempotencyKey()
-        pendingImportsRef.current.set(fileFingerprint, idempotencyKey)
+        pendingImports.set(userId, fileFingerprint, idempotencyKey)
       }
 
       const result = await importTasks(
@@ -271,7 +277,7 @@ export default function TaskListPage() {
         idempotencyKey,
       )
 
-      pendingImportsRef.current.delete(fileFingerprint)
+      pendingImports.delete(userId, fileFingerprint)
 
       if (!isCurrentSession()) return
 
@@ -288,7 +294,7 @@ export default function TaskListPage() {
       const status = error?.response?.status
 
       if (fileFingerprint && status && status < 500) {
-        pendingImportsRef.current.delete(fileFingerprint)
+        pendingImports.delete(userId, fileFingerprint)
       }
 
       if (!isCurrentSession()) return

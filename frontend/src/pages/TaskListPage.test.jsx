@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import TaskListPage from './TaskListPage'
 import { exportTasks, importTasks } from '../api/tasks'
+import { pendingImports } from '../api/pendingImports'
 
 const OriginalURL = globalThis.URL
 const TEST_SESSION_TOKEN = 'test-session-token'
@@ -74,9 +75,24 @@ function renderPage(initialEntry = '/tasks') {
   )
 }
 
+function clearStoredSession() {
+  localStorage.setItem(
+    'session',
+    JSON.stringify({ token: null, user: null }),
+  )
+  localStorage.removeItem('token')
+}
+
 describe('TaskListPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    pendingImports.clear()
+
+    localStorage.clear()
+    localStorage.setItem(
+      'session',
+      JSON.stringify({ token: TEST_SESSION_TOKEN, user: null }),
+    )
 
     tasksResult = {
       data: sampleTasks,
@@ -396,6 +412,11 @@ describe('TaskListPage', () => {
       token: 'different-session-token',
     })
 
+    localStorage.setItem(
+      'session',
+      JSON.stringify({ token: 'different-session-token', user: null }),
+    )
+
     page.rerender(
       <MemoryRouter initialEntries={['/tasks']}>
         <Routes>
@@ -404,6 +425,35 @@ describe('TaskListPage', () => {
         <LocationDisplay />
       </MemoryRouter>,
     )
+
+    await act(async () => {
+      resolveExport(blob)
+    })
+
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+    expect(
+      screen.queryByText('Tasks exported successfully.'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('does not download an export after a matching 401 clears the stored session', async () => {
+    const user = userEvent.setup()
+    const blob = new Blob(['Title\nTest task'], { type: 'text/csv' })
+    let resolveExport
+
+    exportTasks.mockReturnValue(
+      new Promise((resolve) => {
+        resolveExport = resolve
+      }),
+    )
+
+    renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }))
+
+    expect(exportTasks).toHaveBeenCalledWith(TEST_SESSION_TOKEN)
+
+    clearStoredSession()
 
     await act(async () => {
       resolveExport(blob)
@@ -474,10 +524,94 @@ describe('TaskListPage', () => {
           /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
         ),
       )
+
       expect(
         screen.getByText('2 task(s) imported successfully. 0 row(s) rejected.'),
       ).toBeInTheDocument()
     })
+  })
+
+  it('does not start an import if the session is cleared while the file is being read', async () => {
+    const user = userEvent.setup()
+    let resolveFileRead
+
+    const file = new File(['Title\nTest task'], 'tasks.csv', {
+      type: 'text/csv',
+    })
+
+    Object.defineProperty(file, 'arrayBuffer', {
+      configurable: true,
+      value: () =>
+        new Promise((resolve) => {
+          resolveFileRead = resolve
+        }),
+    })
+
+    renderPage()
+
+    const fileInput = document.querySelector('input[type="file"]')
+
+    await user.upload(fileInput, file)
+
+    await waitFor(() => {
+      expect(resolveFileRead).toBeDefined()
+    })
+
+    clearStoredSession()
+
+    await act(async () => {
+      resolveFileRead(new TextEncoder().encode('Title\nTest task').buffer)
+    })
+
+    expect(importTasks).not.toHaveBeenCalled()
+  })
+
+  it('reuses the pending idempotency key after the page is unmounted and remounted', async () => {
+    const user = userEvent.setup()
+
+    const file = new File(['Title\nTest task'], 'tasks.csv', {
+      type: 'text/csv',
+    })
+
+    importTasks.mockRejectedValueOnce({
+      response: { status: 503 },
+      message: 'Temporary server error',
+    })
+
+    const firstPage = renderPage()
+
+    const firstFileInput = document.querySelector('input[type="file"]')
+
+    await user.upload(firstFileInput, file)
+
+    await waitFor(() => {
+      expect(importTasks).toHaveBeenCalledTimes(1)
+    })
+
+    const firstIdempotencyKey = importTasks.mock.calls[0][2]
+
+    expect(firstIdempotencyKey).toEqual(expect.any(String))
+
+    firstPage.unmount()
+
+    importTasks.mockResolvedValueOnce({
+      imported: 1,
+      errors: [],
+    })
+
+    renderPage()
+
+    const secondFileInput = document.querySelector('input[type="file"]')
+
+    await user.upload(secondFileInput, file)
+
+    await waitFor(() => {
+      expect(importTasks).toHaveBeenCalledTimes(2)
+    })
+
+    const secondIdempotencyKey = importTasks.mock.calls[1][2]
+
+    expect(secondIdempotencyKey).toBe(firstIdempotencyKey)
   })
 
   it('shows rejected rows after CSV import', async () => {
@@ -507,6 +641,7 @@ describe('TaskListPage', () => {
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
       ),
     )
+
     expect(screen.getByText(/Row 3: Title is required\./i)).toBeInTheDocument()
   })
 })
