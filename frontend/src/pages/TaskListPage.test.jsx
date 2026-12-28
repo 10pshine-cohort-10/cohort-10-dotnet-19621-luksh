@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import TaskListPage from './TaskListPage'
@@ -421,5 +421,64 @@ describe('TaskListPage', () => {
     ).toBeInTheDocument()
 
     expect(screen.getByText(/Row 3: Title is required\./i)).toBeInTheDocument()
+  })
+
+  it('rejects CSV files larger than 1 MB without calling the API', async () => {
+    const user = userEvent.setup()
+
+    renderPage()
+
+    const oversizedFile = new File(
+      [new Uint8Array(1_048_577)],
+      'large-tasks.csv',
+      { type: 'text/csv' },
+    )
+
+    const fileInput = document.querySelector('input[type="file"]')
+    await user.upload(fileInput, oversizedFile)
+
+    expect(
+      await screen.findByText('CSV file must not exceed 1 MB.'),
+    ).toBeInTheDocument()
+
+    expect(importTasks).not.toHaveBeenCalled()
+  })
+
+  it('does not start a second import while the first import is pending', async () => {
+    let resolveImport
+
+    importTasks.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveImport = resolve
+        }),
+    )
+
+    renderPage()
+
+    const fileInput = document.querySelector('input[type="file"]')
+    const file = new File(['Title\nTest task'], 'tasks.csv', {
+      type: 'text/csv',
+    })
+
+    fireEvent.change(fileInput, {
+      target: { files: [file] },
+    })
+
+    expect(importTasks).toHaveBeenCalledOnce()
+
+    fireEvent.change(fileInput, {
+      target: { files: [file] },
+    })
+
+    expect(importTasks).toHaveBeenCalledOnce()
+
+    resolveImport({ imported: 1, errors: [] })
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('1 task(s) imported successfully. 0 row(s) rejected.'),
+      ).toBeInTheDocument()
+    })
   })
 })

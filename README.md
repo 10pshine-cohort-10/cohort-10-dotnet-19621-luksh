@@ -1,4 +1,3 @@
-
 # Task Management Tool
 
 A web-based task management system built with ASP.NET Core and React. Users register, log in and manage their tasks. Admins see every task and can create users.
@@ -24,7 +23,7 @@ A web-based task management system built with ASP.NET Core and React. Users regi
 - Import tasks from CSV files with row-level validation and error reporting
 - CSV support for quoted fields, commas, quotes and multiline values
 - CSV formula injection protection during export
-- CSV import limited to 500 data rows and a maximum upload size of 1 MB
+- CSV import limited to 500 data rows, 20 columns, 4096 characters per field and a maximum upload size of 1 MB
 - Admin screen to list users and create new users or admins
 - Default admin seeded from configuration
 
@@ -83,6 +82,7 @@ The task list provides **Export CSV** and **Import CSV** actions.
 - Downloads the accessible tasks as `tasks.csv`.
 - CSV includes title, description, status, priority, due date, category and assigned user.
 - Export respects the user's task visibility permissions.
+- CSV formula injection protection is applied to exported values.
 
 ### Import
 
@@ -94,6 +94,11 @@ The task list provides **Export CSV** and **Import CSV** actions.
 - Valid rows are imported; invalid rows are reported with their row numbers.
 - Maximum file size: 1 MB.
 - Maximum data rows: 500.
+- Maximum columns: 20.
+- Maximum field length: 4096 characters.
+- Imported tasks are assigned to the importing user.
+- Categories must already exist before importing tasks that reference them.
+- Import is not idempotent: importing the same CSV file again creates duplicate tasks.
 
 Example CSV:
 

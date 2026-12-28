@@ -32,6 +32,7 @@ import { formatDate } from '../utils/format'
 
 const ALL = 'all'
 const MAX_SEARCH_LENGTH = 100
+const MAX_IMPORT_BYTES = 1_048_576
 
 function TaskSearchForm({ initialValue, onSearch }) {
   const [searchText, setSearchText] = useState(
@@ -73,6 +74,8 @@ export default function TaskListPage() {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const fileInputRef = useRef(null)
+  const transferLockRef = useRef(false)
+
   const [refreshCount, setRefreshCount] = useState(0)
   const [exporting, setExporting] = useState(false)
   const [importing, setImporting] = useState(false)
@@ -126,6 +129,9 @@ export default function TaskListPage() {
   }
 
   const handleExport = async () => {
+    if (transferLockRef.current) return
+
+    transferLockRef.current = true
     setExporting(true)
     setTransferMessage(null)
 
@@ -151,6 +157,7 @@ export default function TaskListPage() {
         message: getErrorMessage(error),
       })
     } finally {
+      transferLockRef.current = false
       setExporting(false)
     }
   }
@@ -162,6 +169,17 @@ export default function TaskListPage() {
 
     if (!file) return
 
+    if (file.size > MAX_IMPORT_BYTES) {
+      setTransferMessage({
+        severity: 'error',
+        message: 'CSV file must not exceed 1 MB.',
+      })
+      return
+    }
+
+    if (transferLockRef.current) return
+
+    transferLockRef.current = true
     setImporting(true)
     setTransferMessage(null)
 
@@ -183,6 +201,7 @@ export default function TaskListPage() {
         message: getErrorMessage(error),
       })
     } finally {
+      transferLockRef.current = false
       setImporting(false)
     }
   }

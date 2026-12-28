@@ -1,4 +1,4 @@
-
+using System.Globalization;
 using System.Text;
 using TaskManagement.Api.Dtos;
 
@@ -7,6 +7,8 @@ namespace TaskManagement.Api.Services;
 public static class TaskCsv
 {
     public const int MaxRows = 500;
+    public const int MaxColumns = 20;
+    public const int MaxFieldLength = 4096;
 
     private static readonly string[] Headers =
     [
@@ -32,7 +34,7 @@ public static class TaskCsv
                 task.Description ?? "",
                 task.Status.ToString(),
                 task.Priority.ToString(),
-                task.DueDate?.ToString("yyyy-MM-dd") ?? "",
+                task.DueDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "",
                 task.CategoryName ?? "",
                 task.AssignedToUserName ?? ""
             };
@@ -40,7 +42,8 @@ public static class TaskCsv
             csv.AppendLine(string.Join(",", values.Select(Escape)));
         }
 
-        return new UTF8Encoding(true).GetBytes(csv.ToString());
+        var encoding = new UTF8Encoding(true);
+        return [.. encoding.GetPreamble(), .. encoding.GetBytes(csv.ToString())];
     }
 
     public static IReadOnlyList<TaskImportRow> Parse(string content)
@@ -72,16 +75,21 @@ public static class TaskCsv
     private static Dictionary<string, int> BuildHeaders(
         IReadOnlyList<string> headerRecord)
     {
-        return headerRecord
-            .Select((header, index) => new
+        var headers = new Dictionary<string, int>(
+            StringComparer.OrdinalIgnoreCase);
+
+        for (var i = 0; i < headerRecord.Count; i++)
+        {
+            var name = headerRecord[i].Trim();
+
+            if (!headers.TryAdd(name, i))
             {
-                Name = header.Trim(),
-                Index = index
-            })
-            .ToDictionary(
-                item => item.Name,
-                item => item.Index,
-                StringComparer.OrdinalIgnoreCase);
+                throw new ArgumentException(
+                    $"CSV contains a duplicate column: {name}.");
+            }
+        }
+
+        return headers;
     }
 
     private static List<TaskImportRow> BuildRows(
@@ -98,12 +106,6 @@ public static class TaskCsv
             if (record.All(string.IsNullOrWhiteSpace))
             {
                 continue;
-            }
-
-            if (rows.Count >= MaxRows)
-            {
-                throw new ArgumentException(
-                    $"CSV cannot contain more than {MaxRows} data rows.");
             }
 
             rows.Add(CreateImportRow(record, headers, titleIndex, i + 1));
@@ -143,14 +145,14 @@ public static class TaskCsv
             return null;
         }
 
-        return record[index].Trim();
+        var value = record[index].Trim();
+        return value.Length == 0 ? null : value;
     }
 
     private static string Escape(string? value)
     {
         value ??= "";
 
-        // Prevent spreadsheet formula injection.
         if (value.Length > 0 &&
             value[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
         {
@@ -180,6 +182,10 @@ public static class TaskCsv
             {
                 ProcessQuotedCharacter(content, ref i, parser);
             }
+            else if (parser.AfterClosingQuote)
+            {
+                ProcessAfterClosingQuote(content, ref i, parser);
+            }
             else
             {
                 ProcessUnquotedCharacter(content, ref i, parser);
@@ -202,21 +208,49 @@ public static class TaskCsv
         ref int index,
         CsvParserState parser)
     {
-        if (content[index] != '"')
+        var current = content[index];
+
+        if (current != '"')
         {
-            parser.Field.Append(content[index]);
+            AppendCharacter(parser, current);
             return;
         }
 
         if (index + 1 < content.Length &&
             content[index + 1] == '"')
         {
-            parser.Field.Append('"');
+            AppendCharacter(parser, '"');
             index++;
             return;
         }
 
         parser.InQuotes = false;
+        parser.AfterClosingQuote = true;
+    }
+
+    private static void ProcessAfterClosingQuote(
+        string content,
+        ref int index,
+        CsvParserState parser)
+    {
+        var current = content[index];
+
+        if (current == ',')
+        {
+            AddField(parser);
+            parser.AfterClosingQuote = false;
+            return;
+        }
+
+        if (current is '\r' or '\n')
+        {
+            HandleNewLine(content, ref index, parser);
+            parser.AfterClosingQuote = false;
+            return;
+        }
+
+        throw new ArgumentException(
+            "CSV contains unexpected characters after a closing quote.");
     }
 
     private static void ProcessUnquotedCharacter(
@@ -226,8 +260,14 @@ public static class TaskCsv
     {
         var current = content[index];
 
-        if (current == '"' && parser.Field.Length == 0)
+        if (current == '"')
         {
+            if (parser.Field.Length != 0)
+            {
+                throw new ArgumentException(
+                    "CSV contains an unexpected quote in an unquoted field.");
+            }
+
             parser.InQuotes = true;
             return;
         }
@@ -244,7 +284,7 @@ public static class TaskCsv
             return;
         }
 
-        parser.Field.Append(current);
+        AppendCharacter(parser, current);
     }
 
     private static void HandleNewLine(
@@ -263,21 +303,54 @@ public static class TaskCsv
         AddRecord(parser);
     }
 
+    private static void AppendCharacter(
+        CsvParserState parser,
+        char character)
+    {
+        if (parser.Field.Length >= MaxFieldLength)
+        {
+            throw new ArgumentException(
+                $"CSV field cannot exceed {MaxFieldLength} characters.");
+        }
+
+        parser.Field.Append(character);
+    }
+
     private static void AddField(CsvParserState parser)
     {
+        if (parser.Record.Count >= MaxColumns)
+        {
+            throw new ArgumentException(
+                $"CSV cannot contain more than {MaxColumns} columns.");
+        }
+
         parser.Record.Add(parser.Field.ToString());
         parser.Field.Clear();
     }
 
     private static void AddRecord(CsvParserState parser)
     {
+        if (parser.Record.All(string.IsNullOrWhiteSpace))
+        {
+            parser.Record.Clear();
+            return;
+        }
+
         parser.Records.Add(parser.Record);
         parser.Record = [];
+
+        if (parser.Records.Count > MaxRows + 1)
+        {
+            throw new ArgumentException(
+                $"CSV cannot contain more than {MaxRows} data rows.");
+        }
     }
 
     private static void AddFinalRecord(CsvParserState parser)
     {
-        if (parser.Field.Length > 0 || parser.Record.Count > 0)
+        if (parser.Field.Length > 0 ||
+            parser.Record.Count > 0 ||
+            parser.AfterClosingQuote)
         {
             AddField(parser);
             AddRecord(parser);
@@ -290,5 +363,6 @@ public static class TaskCsv
         public List<string> Record { get; set; } = [];
         public StringBuilder Field { get; } = new();
         public bool InQuotes { get; set; }
+        public bool AfterClosingQuote { get; set; }
     }
 }

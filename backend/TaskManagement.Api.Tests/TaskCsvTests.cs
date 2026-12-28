@@ -7,24 +7,42 @@ namespace TaskManagement.Api.Tests;
 
 public class TaskCsvTests
 {
+    private static TaskResponse CreateTask(
+        string title,
+        string? description = null)
+    {
+        return new TaskResponse
+        {
+            Title = title,
+            Description = description,
+            Status = TaskItemStatus.InProgress,
+            Priority = TaskPriority.High,
+            DueDate = new DateTime(2026, 12, 25),
+            CategoryName = "Work",
+            AssignedToUserName = "Ali"
+        };
+    }
+
     [Fact]
     public void ToBytes_EscapesCommasQuotesAndNewLines()
     {
         var tasks = new[]
         {
-            new TaskResponse
-            {
-                Title = "Task, One",
-                Description = "Description with \"quotes\"\nand newline",
-                Status = TaskItemStatus.Pending,
-                Priority = TaskPriority.High
-            }
+            CreateTask("Task, One", "Description with \"quotes\"\nand newline")
         };
 
         var csv = Encoding.UTF8.GetString(TaskCsv.ToBytes(tasks));
 
         Assert.Contains("\"Task, One\"", csv);
         Assert.Contains("\"Description with \"\"quotes\"\"\nand newline\"", csv);
+    }
+
+    [Fact]
+    public void ToBytes_IncludesUtf8Bom()
+    {
+        var bytes = TaskCsv.ToBytes([CreateTask("Task")]);
+
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
     }
 
     [Theory]
@@ -36,17 +54,8 @@ public class TaskCsvTests
         string title,
         string expected)
     {
-        var tasks = new[]
-        {
-            new TaskResponse
-            {
-                Title = title,
-                Status = TaskItemStatus.Pending,
-                Priority = TaskPriority.Medium
-            }
-        };
-
-        var csv = Encoding.UTF8.GetString(TaskCsv.ToBytes(tasks));
+        var csv = Encoding.UTF8.GetString(
+            TaskCsv.ToBytes([CreateTask(title)]));
 
         Assert.Contains(expected, csv);
     }
@@ -117,18 +126,121 @@ public class TaskCsvTests
     }
 
     [Fact]
+    public void Parse_AcceptsMaximumNumberOfRows()
+    {
+        var csv = "Title\n" +
+                  string.Join('\n',
+                      Enumerable.Repeat("Task", TaskCsv.MaxRows));
+
+        var result = TaskCsv.Parse(csv);
+
+        Assert.Equal(TaskCsv.MaxRows, result.Count);
+    }
+
+    [Fact]
+    public void Parse_ThrowsException_WhenColumnsExceedMaximumLimit()
+    {
+        var csv = string.Join(
+            ',',
+            Enumerable.Repeat("Column", TaskCsv.MaxColumns + 1));
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => TaskCsv.Parse(csv));
+
+        Assert.Contains("columns", exception.Message);
+    }
+
+    [Fact]
+    public void Parse_AcceptsMaximumNumberOfColumns()
+    {
+        var headers = Enumerable.Range(
+            0,
+            TaskCsv.MaxColumns).Select(i => i == 0 ? "Title" : $"Column{i}");
+
+        var csv = string.Join(',', headers) + "\n" +
+                  string.Join(',', Enumerable.Repeat("Value", TaskCsv.MaxColumns));
+
+        var result = TaskCsv.Parse(csv);
+
+        Assert.Single(result);
+        Assert.Equal("Value", result[0].Title);
+    }
+
+    [Fact]
+    public void Parse_ThrowsException_WhenFieldExceedsMaximumLength()
+    {
+        var csv = "Title\n" +
+                  new string('a', TaskCsv.MaxFieldLength + 1);
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => TaskCsv.Parse(csv));
+
+        Assert.Contains(
+            TaskCsv.MaxFieldLength.ToString(),
+            exception.Message);
+    }
+
+    [Fact]
+    public void Parse_AcceptsMaximumFieldLength()
+    {
+        var title = new string('a', TaskCsv.MaxFieldLength);
+        var csv = "Title\n" + title;
+
+        var result = TaskCsv.Parse(csv);
+
+        Assert.Equal(title, Assert.Single(result).Title);
+    }
+
+    [Fact]
+    public void Parse_HandlesEmptyQuotedFieldsAndBlankLines()
+    {
+        var csv = "Title,Description,Priority\n" +
+                  "Task One,\"\",High\n" +
+                  "\n" +
+                  "Task Two,Description,Medium";
+
+        var result = TaskCsv.Parse(csv);
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal("Task One", result[0].Title);
+        Assert.Null(result[0].Description);
+        Assert.Equal("High", result[0].Priority);
+        Assert.Equal("Task Two", result[1].Title);
+    }
+
+    [Fact]
+    public void Parse_ThrowsException_WhenCharactersFollowClosingQuote()
+    {
+        var csv = "Title,Description\nTask,\"Description\"extra";
+
+        Assert.Throws<ArgumentException>(
+            () => TaskCsv.Parse(csv));
+    }
+
+    [Fact]
+    public void Parse_ThrowsException_WhenQuoteAppearsInsideUnquotedField()
+    {
+        var csv = "Title\nTask\"Invalid";
+
+        Assert.Throws<ArgumentException>(
+            () => TaskCsv.Parse(csv));
+    }
+
+    [Fact]
+    public void Parse_ThrowsException_WhenHeaderContainsDuplicateColumns()
+    {
+        var csv = "Title,title\nTask,Another";
+
+        Assert.Throws<ArgumentException>(
+            () => TaskCsv.Parse(csv));
+    }
+
+    [Fact]
     public void ParseAndToBytes_PreserveTaskData()
     {
         var originalTasks = new[]
         {
-            new TaskResponse
-            {
-                Title = "Task, One",
-                Description = "Description with \"quotes\"",
-                Status = TaskItemStatus.InProgress,
-                Priority = TaskPriority.High,
-                DueDate = new DateTime(2026, 12, 25)
-            }
+            CreateTask("Task, One", "Description with \"quotes\"")
         };
 
         var csv = Encoding.UTF8.GetString(
@@ -142,5 +254,6 @@ public class TaskCsvTests
         Assert.Equal("InProgress", row.Status);
         Assert.Equal("High", row.Priority);
         Assert.Equal("2026-12-25", row.DueDate);
+        Assert.Equal("Work", row.Category);
     }
 }
