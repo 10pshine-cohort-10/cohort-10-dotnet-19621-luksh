@@ -27,12 +27,21 @@ export const deleteTask = (id) => client.delete(`/tasks/${id}`)
 
 export const getCategories = () => client.get('/categories').then((response) => response.data)
 
-export const exportTasks = () =>
-  client.get('/tasks/export', { responseType: 'blob' }).then((response) => response.data)
+export const exportTasks = (sessionToken) =>
+  client
+    .get('/tasks/export', {
+      responseType: 'blob',
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    })
+    .then((response) => response.data)
 
-export const importTasks = (file) => {
+export const importTasks = (file, sessionToken) => {
   const formData = new FormData()
   formData.append('file', file)
 
-  return client.post('/tasks/import', formData).then((response) => response.data)
+  return client
+    .post('/tasks/import', formData, {
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    })
+    .then((response) => response.data)
 }

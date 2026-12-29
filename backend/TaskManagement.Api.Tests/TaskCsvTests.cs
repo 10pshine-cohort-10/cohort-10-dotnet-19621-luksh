@@ -209,6 +209,37 @@ public class TaskCsvTests
     }
 
     [Fact]
+    public void Parse_UsesPhysicalRowNumbersAfterBlankLines()
+    {
+        var csv = "Title\n" +
+                  "Task One\n" +
+                  "\n" +
+                  "Task Two";
+
+        var result = TaskCsv.Parse(csv);
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(2, result[0].RowNumber);
+        Assert.Equal(4, result[1].RowNumber);
+    }
+
+    [Fact]
+    public void Parse_UsesPhysicalRowNumbersAfterMultilineFields()
+    {
+        var csv = "Title,Description\n" +
+                  "Task One,\"First line\n" +
+                  "Second line\"\n" +
+                  "\n" +
+                  "Task Two,Description";
+
+        var result = TaskCsv.Parse(csv);
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(2, result[0].RowNumber);
+        Assert.Equal(5, result[1].RowNumber);
+    }
+
+    [Fact]
     public void Parse_ThrowsException_WhenCharactersFollowClosingQuote()
     {
         var csv = "Title,Description\nTask,\"Description\"extra";
@@ -255,5 +286,26 @@ public class TaskCsvTests
         Assert.Equal("High", row.Priority);
         Assert.Equal("2026-12-25", row.DueDate);
         Assert.Equal("Work", row.Category);
+    }
+
+    [Fact]
+    public void ParseAndToBytes_RestoresFormulaValuesAndPreservesOriginalApostrophes()
+    {
+        var originalTasks = new[]
+        {
+            CreateTask("=1+1"),
+            CreateTask("'Hello"),
+            CreateTask("+SUM(A1:A2)")
+        };
+
+        var csv = Encoding.UTF8.GetString(
+            TaskCsv.ToBytes(originalTasks));
+
+        var importedRows = TaskCsv.Parse(csv);
+
+        Assert.Equal(3, importedRows.Count);
+        Assert.Equal("=1+1", importedRows[0].Title);
+        Assert.Equal("'Hello", importedRows[1].Title);
+        Assert.Equal("+SUM(A1:A2)", importedRows[2].Title);
     }
 }

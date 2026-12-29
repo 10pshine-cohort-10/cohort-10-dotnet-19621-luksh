@@ -23,6 +23,7 @@ import {
   getTasks,
   importTasks,
 } from '../api/tasks'
+import { tokenStorage } from '../api/client'
 import { getErrorMessage } from '../api/errors'
 import { useApi } from '../api/useApi'
 import { useAuth } from '../auth/AuthContext'
@@ -70,7 +71,7 @@ function TaskSearchForm({ initialValue, onSearch }) {
 
 export default function TaskListPage() {
   const navigate = useNavigate()
-  const { isAdmin } = useAuth()
+  const { isAdmin, sessionToken } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
 
   const fileInputRef = useRef(null)
@@ -131,12 +132,32 @@ export default function TaskListPage() {
   const handleExport = async () => {
     if (transferLockRef.current) return
 
+    const initiatingToken = sessionToken
+
+    if (!initiatingToken || tokenStorage.get() !== initiatingToken) {
+      setTransferMessage({
+        severity: 'warning',
+        message: 'Your session has changed. Please refresh the page and try again.',
+      })
+      return
+    }
+
     transferLockRef.current = true
     setExporting(true)
     setTransferMessage(null)
 
     try {
-      const blob = await exportTasks()
+      const blob = await exportTasks(initiatingToken)
+
+      // Do not download data if the login session changed during export.
+      if (tokenStorage.get() !== initiatingToken) {
+        setTransferMessage({
+          severity: 'warning',
+          message: 'Your session changed during export. The CSV was not downloaded.',
+        })
+        return
+      }
+
       const url = window.URL.createObjectURL(blob)
       const link = document.createElement('a')
 
@@ -152,10 +173,12 @@ export default function TaskListPage() {
         message: 'Tasks exported successfully.',
       })
     } catch (error) {
-      setTransferMessage({
-        severity: 'error',
-        message: getErrorMessage(error),
-      })
+      if (tokenStorage.get() === initiatingToken) {
+        setTransferMessage({
+          severity: 'error',
+          message: getErrorMessage(error),
+        })
+      }
     } finally {
       transferLockRef.current = false
       setExporting(false)
@@ -179,12 +202,31 @@ export default function TaskListPage() {
 
     if (transferLockRef.current) return
 
+    const initiatingToken = sessionToken
+
+    if (!initiatingToken || tokenStorage.get() !== initiatingToken) {
+      setTransferMessage({
+        severity: 'warning',
+        message: 'Your session has changed. Please refresh the page and try again.',
+      })
+      return
+    }
+
     transferLockRef.current = true
     setImporting(true)
     setTransferMessage(null)
 
     try {
-      const result = await importTasks(file)
+      const result = await importTasks(file, initiatingToken)
+
+      // Do not update this page with a result from an old session.
+      if (tokenStorage.get() !== initiatingToken) {
+        setTransferMessage({
+          severity: 'warning',
+          message: 'Your session changed during import. Please refresh the page.',
+        })
+        return
+      }
 
       setRefreshCount((count) => count + 1)
 
@@ -196,10 +238,12 @@ export default function TaskListPage() {
         errors: result.errors ?? [],
       })
     } catch (error) {
-      setTransferMessage({
-        severity: 'error',
-        message: getErrorMessage(error),
-      })
+      if (tokenStorage.get() === initiatingToken) {
+        setTransferMessage({
+          severity: 'error',
+          message: getErrorMessage(error),
+        })
+      }
     } finally {
       transferLockRef.current = false
       setImporting(false)
@@ -237,18 +281,22 @@ export default function TaskListPage() {
 
           <Button
             variant="outlined"
-            component="label"
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
             disabled={importing || exporting}
+            aria-label="Import CSV file"
           >
             {importing ? 'Importing...' : 'Import CSV'}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".csv,text/csv"
-              hidden
-              onChange={handleImport}
-            />
           </Button>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            hidden
+            aria-label="Choose CSV file to import"
+            onChange={handleImport}
+          />
 
           <Button
             variant="contained"

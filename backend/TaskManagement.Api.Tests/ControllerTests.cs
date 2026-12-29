@@ -57,7 +57,10 @@ public class ControllerTests
             Task.FromResult(ServiceResult<TaskResponse>.NotFound());
 
         public Task<ServiceResult<TaskResponse>> UpdateStatusAsync(
-            int id, TaskStatusUpdateRequest request, int userId, bool isPrivileged) =>
+            int id,
+            TaskStatusUpdateRequest request,
+            int userId,
+            bool isPrivileged) =>
             Task.FromResult(ServiceResult<TaskResponse>.NotFound());
 
         public Task<bool> DeleteAsync(int id, int userId, bool isPrivileged) =>
@@ -323,5 +326,24 @@ public class ControllerTests
 
         Assert.NotNull(attribute);
         Assert.Equal("Admin", attribute!.Roles);
+    }
+
+    [Fact]
+    public void ImportTasks_HasRequestSizeLimits()
+    {
+        var method = typeof(TasksController).GetMethod(
+            nameof(TasksController.Import));
+
+        Assert.NotNull(method);
+
+        var sizeLimit = method!.GetCustomAttribute<RequestSizeLimitAttribute>();
+        var formLimits = method.GetCustomAttribute<RequestFormLimitsAttribute>();
+
+        Assert.NotNull(sizeLimit);
+        Assert.NotNull(formLimits);
+
+        Assert.Equal(
+            1_048_576 + (64 * 1024),
+            formLimits!.MultipartBodyLengthLimit);
     }
 }

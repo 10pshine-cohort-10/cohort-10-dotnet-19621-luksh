@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import TaskListPage from './TaskListPage'
 import { exportTasks, importTasks } from '../api/tasks'
+import { tokenStorage } from '../api/client'
 
 const OriginalURL = globalThis.URL
 
@@ -77,6 +78,9 @@ describe('TaskListPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
 
+    // Match the token used by the mocked AuthContext.
+    tokenStorage.set('test-session-token')
+
     tasksResult = {
       data: sampleTasks,
       loading: false,
@@ -89,7 +93,10 @@ describe('TaskListPage', () => {
       error: null,
     }
 
-    mocks.useAuth.mockReturnValue({ isAdmin: false })
+    mocks.useAuth.mockReturnValue({
+      isAdmin: false,
+      sessionToken: 'test-session-token',
+    })
 
     mocks.useApi.mockImplementation((fetcher, key) => {
       return key === 'categories' ? categoriesResult : tasksResult
@@ -393,7 +400,7 @@ describe('TaskListPage', () => {
     await user.upload(fileInput, file)
 
     await waitFor(() => {
-      expect(importTasks).toHaveBeenCalledWith(file)
+      expect(importTasks).toHaveBeenCalledWith(file, 'test-session-token')
       expect(
         screen.getByText('2 task(s) imported successfully. 0 row(s) rejected.'),
       ).toBeInTheDocument()
