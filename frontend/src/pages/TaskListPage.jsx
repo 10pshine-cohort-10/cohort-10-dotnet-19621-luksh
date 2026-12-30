@@ -35,6 +35,22 @@ const ALL = 'all'
 const MAX_SEARCH_LENGTH = 100
 const MAX_IMPORT_BYTES = 1_048_576
 
+const SESSION_CHANGED_MESSAGE =
+  'Your session has changed. Please refresh the page and try again.'
+
+const UNCERTAIN_IMPORT_MESSAGE =
+  'The server did not confirm the import. Some tasks may already have been created, so check the task list before importing the file again.'
+
+// Reading browser storage can throw (blocked storage, private mode). A failed read
+// counts as "the session changed", so a handler never fails without a message.
+function sessionStillMatches(token) {
+  try {
+    return tokenStorage.get() === token
+  } catch {
+    return false
+  }
+}
+
 function TaskSearchForm({ initialValue, onSearch }) {
   const [searchText, setSearchText] = useState(
     initialValue.slice(0, MAX_SEARCH_LENGTH),
@@ -134,10 +150,10 @@ export default function TaskListPage() {
 
     const initiatingToken = sessionToken
 
-    if (!initiatingToken || tokenStorage.get() !== initiatingToken) {
+    if (!initiatingToken || !sessionStillMatches(initiatingToken)) {
       setTransferMessage({
         severity: 'warning',
-        message: 'Your session has changed. Please refresh the page and try again.',
+        message: SESSION_CHANGED_MESSAGE,
       })
       return
     }
@@ -150,7 +166,7 @@ export default function TaskListPage() {
       const blob = await exportTasks(initiatingToken)
 
       // Do not download data if the login session changed during export.
-      if (tokenStorage.get() !== initiatingToken) {
+      if (!sessionStillMatches(initiatingToken)) {
         setTransferMessage({
           severity: 'warning',
           message: 'Your session changed during export. The CSV was not downloaded.',
@@ -173,7 +189,7 @@ export default function TaskListPage() {
         message: 'Tasks exported successfully.',
       })
     } catch (error) {
-      if (tokenStorage.get() === initiatingToken) {
+      if (sessionStillMatches(initiatingToken)) {
         setTransferMessage({
           severity: 'error',
           message: getErrorMessage(error),
@@ -204,10 +220,10 @@ export default function TaskListPage() {
 
     const initiatingToken = sessionToken
 
-    if (!initiatingToken || tokenStorage.get() !== initiatingToken) {
+    if (!initiatingToken || !sessionStillMatches(initiatingToken)) {
       setTransferMessage({
         severity: 'warning',
-        message: 'Your session has changed. Please refresh the page and try again.',
+        message: SESSION_CHANGED_MESSAGE,
       })
       return
     }
@@ -220,7 +236,7 @@ export default function TaskListPage() {
       const result = await importTasks(file, initiatingToken)
 
       // Do not update this page with a result from an old session.
-      if (tokenStorage.get() !== initiatingToken) {
+      if (!sessionStillMatches(initiatingToken)) {
         setTransferMessage({
           severity: 'warning',
           message: 'Your session changed during import. Please refresh the page.',
@@ -238,11 +254,21 @@ export default function TaskListPage() {
         errors: result.errors ?? [],
       })
     } catch (error) {
-      if (tokenStorage.get() === initiatingToken) {
-        setTransferMessage({
-          severity: 'error',
-          message: getErrorMessage(error),
-        })
+      if (sessionStillMatches(initiatingToken)) {
+        if (error?.response) {
+          setTransferMessage({
+            severity: 'error',
+            message: getErrorMessage(error),
+          })
+        } else {
+          // No response at all (network failure or timeout): the server may have saved
+          // the tasks before the connection failed, so warn and refresh the list.
+          setRefreshCount((count) => count + 1)
+          setTransferMessage({
+            severity: 'warning',
+            message: UNCERTAIN_IMPORT_MESSAGE,
+          })
+        }
       }
     } finally {
       transferLockRef.current = false

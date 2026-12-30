@@ -68,12 +68,7 @@ public static class TaskCsv
             throw new ArgumentException("CSV file is empty.");
         }
 
-        var hasExportMarker =
-            records[0].Fields.Count == 1 &&
-            string.Equals(
-                records[0].Fields[0],
-                ExportMarker,
-                StringComparison.Ordinal);
+        var hasExportMarker = IsExportMarker(records[0].Fields);
 
         ValidateFieldLengths(records, hasExportMarker);
 
@@ -89,12 +84,29 @@ public static class TaskCsv
         return BuildRows(records, headers, headerIndex + 1, hasExportMarker);
     }
 
+    private static bool IsExportMarker(List<string> fields)
+    {
+        return fields.Count == 1 &&
+               string.Equals(fields[0], ExportMarker, StringComparison.Ordinal);
+    }
+
+    // An export starts with a marker line and a header line. Neither is a data row,
+    // so a file with a marker may hold two more records than a file without one.
+    private static int MaxRecords(List<CsvRecord> records)
+    {
+        return records.Count > 0 && IsExportMarker(records[0].Fields)
+            ? MaxRows + 2
+            : MaxRows + 1;
+    }
+
+    // A value that starts with a formula character or an apostrophe gets exactly one
+    // leading apostrophe, so RestoreExportedValue can always remove exactly one.
     private static string Escape(string? value)
     {
         value ??= string.Empty;
 
         if (value.Length > 0 &&
-            value[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
+            value[0] is '=' or '+' or '-' or '@' or '\t' or '\r' or '\'')
         {
             value = "'" + value;
         }
@@ -120,11 +132,10 @@ public static class TaskCsv
             {
                 var allowedLength = MaxFieldLength;
 
+                // Escape may add one apostrophe to a value that is already at the limit.
                 if (hasExportMarker &&
                     field.Length > 0 &&
-                    field[0] == '\'' &&
-                    field.Length > 1 &&
-                    field[1] is '=' or '+' or '-' or '@' or '\t' or '\r')
+                    field[0] == '\'')
                 {
                     allowedLength++;
                 }
@@ -222,16 +233,14 @@ public static class TaskCsv
         return rows;
     }
 
+    // Files written by ToBytes carry the export marker. In those files every value that starts
+    // with a formula character or an apostrophe got exactly one leading apostrophe from Escape,
+    // so removing one gives the original value back.
     private static string RestoreExportedValue(string value)
     {
-        if (value.Length > 1 &&
-            value[0] == '\'' &&
-            value[1] is '=' or '+' or '-' or '@' or '\t' or '\r')
-        {
-            return value[1..];
-        }
-
-        return value;
+        return value.Length > 0 && value[0] == '\''
+            ? value[1..]
+            : value;
     }
 
     private static string GetValue(
@@ -259,8 +268,6 @@ public static class TaskCsv
 
         for (var i = 0; i < content.Length; i++)
         {
-            var current = content[i];
-
             if (parser.InQuotes)
             {
                 ProcessQuotedCharacter(content, ref i, parser);
@@ -448,7 +455,7 @@ public static class TaskCsv
         parser.Records.Add(new CsvRecord(rowNumber, parser.Record));
         parser.Record = [];
 
-        if (parser.Records.Count > MaxRows + 1)
+        if (parser.Records.Count > MaxRecords(parser.Records))
         {
             throw new ArgumentException(
                 $"CSV cannot contain more than {MaxRows} data rows.");

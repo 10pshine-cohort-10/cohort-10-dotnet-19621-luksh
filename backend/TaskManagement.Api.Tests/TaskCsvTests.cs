@@ -23,6 +23,14 @@ public class TaskCsvTests
         };
     }
 
+    private static string ExportCsv(int taskCount)
+    {
+        var tasks = Enumerable.Range(1, taskCount)
+            .Select(i => CreateTask($"Task {i}"));
+
+        return Encoding.UTF8.GetString(TaskCsv.ToBytes(tasks));
+    }
+
     [Fact]
     public void ToBytes_EscapesCommasQuotesAndNewLines()
     {
@@ -50,6 +58,7 @@ public class TaskCsvTests
     [InlineData("+SUM(A1:A2)", "'+SUM(A1:A2)")]
     [InlineData("-10", "'-10")]
     [InlineData("@SUM(A1)", "'@SUM(A1)")]
+    [InlineData("'Hello", "''Hello")]
     public void ToBytes_NeutralizesSpreadsheetFormulas(
         string title,
         string expected)
@@ -307,5 +316,73 @@ public class TaskCsvTests
         Assert.Equal("=1+1", importedRows[0].Title);
         Assert.Equal("'Hello", importedRows[1].Title);
         Assert.Equal("+SUM(A1:A2)", importedRows[2].Title);
+    }
+
+    // ---- NEW: export marker, round trips and field limits ----
+
+    [Fact]
+    public void Parse_AcceptsAnExportWithTheMaximumNumberOfTasks()
+    {
+        var result = TaskCsv.Parse(ExportCsv(TaskCsv.MaxRows));
+
+        Assert.Equal(TaskCsv.MaxRows, result.Count);
+    }
+
+    [Fact]
+    public void Parse_RejectsAnExportWithTooManyTasks()
+    {
+        var exception = Assert.Throws<ArgumentException>(
+            () => TaskCsv.Parse(ExportCsv(TaskCsv.MaxRows + 1)));
+
+        Assert.Contains(TaskCsv.MaxRows.ToString(), exception.Message);
+    }
+
+    [Fact]
+    public void Parse_DoesNotCountTheExportMarkerOrHeaderAsRows()
+    {
+        var result = TaskCsv.Parse(ExportCsv(2));
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(3, result[0].RowNumber);
+        Assert.Equal(4, result[1].RowNumber);
+    }
+
+    [Theory]
+    [InlineData("Plain")]
+    [InlineData("=SUM(A1)")]
+    [InlineData("+1")]
+    [InlineData("-1")]
+    [InlineData("-Work")]
+    [InlineData("@user")]
+    [InlineData("'quoted")]
+    [InlineData("''double")]
+    [InlineData("'=literal")]
+    public void ParseAndToBytes_RestoreEveryValueThatWasEscaped(string text)
+    {
+        var task = CreateTask(text, text);
+        task.CategoryName = text;
+
+        var csv = Encoding.UTF8.GetString(TaskCsv.ToBytes([task]));
+
+        var row = Assert.Single(TaskCsv.Parse(csv));
+
+        Assert.Equal(text, row.Title);
+        Assert.Equal(text, row.Description);
+        Assert.Equal(text, row.Category);
+    }
+
+    [Theory]
+    [InlineData('=')]
+    [InlineData('\'')]
+    public void Parse_AcceptsAnEscapedValueAtTheMaximumLength(char first)
+    {
+        var title = first + new string('a', TaskCsv.MaxFieldLength - 1);
+
+        var csv = Encoding.UTF8.GetString(TaskCsv.ToBytes([CreateTask(title)]));
+
+        var row = Assert.Single(TaskCsv.Parse(csv));
+
+        Assert.Equal(title, row.Title);
+        Assert.Equal(TaskCsv.MaxFieldLength, row.Title.Length);
     }
 }
