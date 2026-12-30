@@ -137,6 +137,7 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     await DbSeeder.SeedAdminAsync(scope.ServiceProvider);
+    await CategorySeeder.SeedDefaultsAsync(scope.ServiceProvider);
 }
 
 if (app.Environment.IsDevelopment())
