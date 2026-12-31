@@ -6,6 +6,7 @@ import './index.css'
 import App from './App.jsx'
 import { AuthProvider } from './auth/AuthContext.jsx'
 import { NotificationProvider } from './components/NotificationProvider.jsx'
+import { RealtimeProvider } from './realtime/RealtimeProvider.jsx'
 
 const theme = createTheme()
 
@@ -22,7 +23,9 @@ createRoot(rootElement).render(
       <BrowserRouter>
         <AuthProvider>
           <NotificationProvider>
-            <App />
+            <RealtimeProvider>
+              <App />
+            </RealtimeProvider>
           </NotificationProvider>
         </AuthProvider>
       </BrowserRouter>
