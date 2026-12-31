@@ -1,4 +1,3 @@
-
 using Microsoft.EntityFrameworkCore;
 using TaskManagement.Api.Data;
 using TaskManagement.Api.Dtos;
@@ -11,14 +10,16 @@ public class TaskService : ITaskService
 {
     private readonly AppDbContext _context;
     private readonly ILogger<TaskService> _logger;
+    private readonly ITaskNotifier? _notifier;
 
-    public TaskService(AppDbContext context, ILogger<TaskService> logger)
+    public TaskService(AppDbContext context, ILogger<TaskService> logger, ITaskNotifier? notifier = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(logger);
 
         _context = context;
         _logger = logger;
+        _notifier = notifier;
     }
 
     public async Task<IReadOnlyList<TaskResponse>> GetTasksAsync(
@@ -112,7 +113,12 @@ public class TaskService : ITaskService
         _context.Tasks.Add(task);
         await _context.SaveChangesAsync();
 
-        _logger.LogInformation("Task {TaskId} created by user {UserId}", task.Id, userId);
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            _logger.LogInformation("Task {TaskId} created by user {UserId}", task.Id, userId);
+        }
+
+        await NotifyAsync(TaskChangeKind.Created, task.Id, task.AssignedToUserId);
 
         var created = await GetByIdAsync(task.Id, userId, isPrivileged);
         return created is null
@@ -145,6 +151,7 @@ public class TaskService : ITaskService
             return ServiceResult<TaskResponse>.NotFound();
         }
 
+        var previousAssigneeId = task.AssignedToUserId;
         var assignedToUserId = isPrivileged ? request.AssignedToUserId : task.AssignedToUserId;
 
         var error = await ValidateReferencesAsync(request.CategoryId, assignedToUserId);
@@ -163,7 +170,13 @@ public class TaskService : ITaskService
 
         await _context.SaveChangesAsync();
 
-        _logger.LogInformation("Task {TaskId} updated by user {UserId}", task.Id, userId);
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            _logger.LogInformation("Task {TaskId} updated by user {UserId}", task.Id, userId);
+        }
+
+        // The previous assignee is told too, so a reassigned task disappears from their list.
+        await NotifyAsync(TaskChangeKind.Updated, task.Id, previousAssigneeId, task.AssignedToUserId);
 
         var updated = await GetByIdAsync(task.Id, userId, isPrivileged);
         return updated is null
@@ -201,6 +214,8 @@ public class TaskService : ITaskService
                 task.Id, task.Status, userId);
         }
 
+        await NotifyAsync(TaskChangeKind.StatusChanged, task.Id, task.AssignedToUserId);
+
         var updated = await GetByIdAsync(task.Id, userId, isPrivileged);
         return updated is null
             ? ServiceResult<TaskResponse>.NotFound()
@@ -219,10 +234,17 @@ public class TaskService : ITaskService
             return false;
         }
 
+        var assigneeId = task.AssignedToUserId;
+
         _context.Tasks.Remove(task);
         await _context.SaveChangesAsync();
 
-        _logger.LogInformation("Task {TaskId} deleted by user {UserId}", id, userId);
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            _logger.LogInformation("Task {TaskId} deleted by user {UserId}", id, userId);
+        }
+
+        await NotifyAsync(TaskChangeKind.Deleted, id, assigneeId);
         return true;
     }
 
@@ -250,6 +272,13 @@ public class TaskService : ITaskService
             Pending = CountFor(TaskItemStatus.Pending),
             Total = counts.Sum(c => c.Count)
         };
+    }
+
+    private Task NotifyAsync(TaskChangeKind kind, int taskId, params int?[] assignedUserIds)
+    {
+        return _notifier is null
+            ? Task.CompletedTask
+            : _notifier.TaskChangedAsync(kind, taskId, assignedUserIds);
     }
 
     private static bool CanAccess(TaskItem task, int userId, bool isPrivileged)
