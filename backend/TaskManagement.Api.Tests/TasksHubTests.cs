@@ -130,7 +130,7 @@ public class TasksHubTests
     {
         var joined = await ConnectAsync(PrincipalFor("7", "User"));
 
-        Assert.Equal(new[] { "user-7" }, joined);
+            Assert.Equal("user-7", Assert.Single(joined));
     }
 
     [Fact]
@@ -166,9 +166,11 @@ public class TasksHubTests
 
         await notifier.TaskChangedAsync(TaskChangeKind.Updated, 5, [3, 4, 3, null]);
 
-        Assert.Equal(
-            new[] { "admins", "user-3", "user-4" },
-            clients.LastGroups!.Order().ToArray());
+        var groups = clients.LastGroups!;
+        Assert.Equal(3, groups.Count);
+        Assert.Contains("admins", groups);
+        Assert.Contains("user-3", groups);
+        Assert.Contains("user-4", groups);
 
         var call = Assert.Single(clients.Proxy.Calls);
         Assert.Equal("TaskChanged", call.Method);
@@ -183,7 +185,7 @@ public class TasksHubTests
 
         await notifier.TaskChangedAsync(TaskChangeKind.Deleted, 9, [null]);
 
-        Assert.Equal(new[] { "admins" }, clients.LastGroups!.ToArray());
+        Assert.Equal("admins", Assert.Single(clients.LastGroups!));
     }
 
     [Fact]

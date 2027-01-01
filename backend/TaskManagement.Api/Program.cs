@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.OpenApi;
-using System.Net;
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
@@ -16,8 +15,6 @@ using TaskManagement.Api.Infrastructure;
 using TaskManagement.Api.Models;
 using TaskManagement.Api.Services;
 using TaskManagement.Api.Settings;
-
-const string HubPath = "/hubs/tasks";
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -72,20 +69,7 @@ builder.Services
 
         options.Events = new JwtBearerEvents
         {
-            OnMessageReceived = context =>
-            {
-                // A browser cannot send an Authorization header on a WebSocket, so SignalR
-                // sends the token in the query string. Accept it for the hub path only.
-                var accessToken = context.Request.Query["access_token"];
-
-                if (!string.IsNullOrEmpty(accessToken)
-                    && context.HttpContext.Request.Path.StartsWithSegments(HubPath))
-                {
-                    context.Token = accessToken;
-                }
-
-                return Task.CompletedTask;
-            }
+            OnMessageReceived = HubAuthentication.ReadTokenFromQuery
         };
     });
 
@@ -98,13 +82,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     var knownProxies = builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>()
         ?? Array.Empty<string>();
 
-    foreach (var proxy in knownProxies)
-    {
-        if (IPAddress.TryParse(proxy, out var address))
-        {
-            options.KnownProxies.Add(address);
-        }
-    }
+    ForwardedHeadersSetup.AddKnownProxies(options, knownProxies);
 });
 
 builder.Services.AddRateLimiter(options =>
@@ -182,6 +160,6 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
-app.MapHub<TasksHub>(HubPath);
+app.MapHub<TasksHub>(HubAuthentication.HubPath);
 
 await app.RunAsync();
