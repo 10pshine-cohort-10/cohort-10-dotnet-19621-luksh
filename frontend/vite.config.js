@@ -7,6 +7,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': 'http://localhost:5101',
+      '/hubs': { target: 'http://localhost:5101', ws: true },
     },
   },
   test: {

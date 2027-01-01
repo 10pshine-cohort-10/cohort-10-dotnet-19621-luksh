@@ -1,5 +1,4 @@
-
-import { useState } from 'react'
+﻿import { useState } from 'react'
 import {
   Alert,
   Box,
@@ -19,6 +18,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { getErrorMessage } from '../api/errors'
 import { deleteTask, getTask, updateTaskStatus } from '../api/tasks'
 import { useApi } from '../api/useApi'
+import { useNotification } from '../components/NotificationProvider'
 import { PriorityChip, StatusChip } from '../components/TaskChips'
 import { STATUSES, STATUS_LABELS } from '../constants'
 import { formatDate } from '../utils/format'
@@ -37,6 +37,7 @@ function Detail({ label, children }) {
 export default function TaskDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const { notify } = useNotification()
   const [version, setVersion] = useState(0)
   const [actionError, setActionError] = useState('')
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -49,7 +50,10 @@ export default function TaskDetailPage() {
     setBusy(true)
 
     updateTaskStatus(id, event.target.value)
-      .then(() => setVersion((current) => current + 1))
+      .then(() => {
+        notify('Status updated.')
+        setVersion((current) => current + 1)
+      })
       .catch((err) => setActionError(getErrorMessage(err)))
       .finally(() => setBusy(false))
   }
@@ -59,6 +63,7 @@ export default function TaskDetailPage() {
     setBusy(true)
     try {
       await deleteTask(id)
+      notify('Task deleted.')
       void navigate('/tasks', { replace: true })
     } catch (err) {
       setConfirmOpen(false)

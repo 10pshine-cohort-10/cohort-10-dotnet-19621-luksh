@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.OpenApi;
-using System.Net;
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
@@ -11,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Serilog;
 using TaskManagement.Api.Data;
+using TaskManagement.Api.Hubs;
 using TaskManagement.Api.Infrastructure;
 using TaskManagement.Api.Models;
 using TaskManagement.Api.Services;
@@ -48,6 +48,9 @@ builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<ITaskService, TaskService>();
 builder.Services.AddScoped<IUserService, UserService>();
 
+builder.Services.AddSignalR();
+builder.Services.AddScoped<ITaskNotifier, SignalRTaskNotifier>();
+
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -63,6 +66,11 @@ builder.Services
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Key)),
             ClockSkew = TimeSpan.Zero
         };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = HubAuthentication.ReadTokenFromQuery
+        };
     });
 
 builder.Services.AddAuthorization();
@@ -74,13 +82,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     var knownProxies = builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>()
         ?? Array.Empty<string>();
 
-    foreach (var proxy in knownProxies)
-    {
-        if (IPAddress.TryParse(proxy, out var address))
-        {
-            options.KnownProxies.Add(address);
-        }
-    }
+    ForwardedHeadersSetup.AddKnownProxies(options, knownProxies);
 });
 
 builder.Services.AddRateLimiter(options =>
@@ -137,6 +139,7 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     await DbSeeder.SeedAdminAsync(scope.ServiceProvider);
+    await CategorySeeder.SeedDefaultsAsync(scope.ServiceProvider);
 }
 
 if (app.Environment.IsDevelopment())
@@ -157,5 +160,6 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapHub<TasksHub>(HubAuthentication.HubPath);
 
 await app.RunAsync();
