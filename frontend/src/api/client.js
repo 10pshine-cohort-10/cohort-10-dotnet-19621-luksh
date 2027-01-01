@@ -13,9 +13,12 @@ export const tokenStorage = {
 const client = axios.create({ baseURL: '/api', timeout: REQUEST_TIMEOUT_MS })
 
 client.interceptors.request.use((config) => {
-  const token = tokenStorage.get()
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
+  // Preserve an explicitly supplied token for session-bound requests.
+  if (!config.headers.Authorization) {
+    const token = tokenStorage.get()
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`
+    }
   }
   return config
 })

@@ -9,6 +9,8 @@ import {
   updateTaskStatus,
   deleteTask,
   getCategories,
+  exportTasks,
+  importTasks,
 } from './tasks'
 
 vi.mock('./client', () => ({
@@ -85,5 +87,46 @@ describe('Task API', () => {
     client.get.mockResolvedValue({ data: [{ id: 1, name: 'Work' }] })
     await expect(getCategories()).resolves.toEqual([{ id: 1, name: 'Work' }])
     expect(client.get).toHaveBeenCalledWith('/categories')
+  })
+
+  it('exports tasks as a blob using the session token', async () => {
+    const blob = new Blob(['Title\nTest Task'], { type: 'text/csv' })
+    const sessionToken = 'test-session-token'
+
+    client.get.mockResolvedValue({ data: blob })
+
+    await expect(exportTasks(sessionToken)).resolves.toBe(blob)
+
+    expect(client.get).toHaveBeenCalledWith('/tasks/export', {
+      responseType: 'blob',
+      headers: {
+        Authorization: `Bearer ${sessionToken}`,
+      },
+    })
+  })
+
+  it('imports a CSV file using FormData and the session token', async () => {
+    const file = new File(['Title\nTest Task'], 'tasks.csv', {
+      type: 'text/csv',
+    })
+    const sessionToken = 'test-session-token'
+    const result = { imported: 1, errors: [] }
+
+    client.post.mockResolvedValue({ data: result })
+
+    await expect(importTasks(file, sessionToken)).resolves.toEqual(result)
+
+    expect(client.post).toHaveBeenCalledWith(
+      '/tasks/import',
+      expect.any(FormData),
+      {
+        headers: {
+          Authorization: `Bearer ${sessionToken}`,
+        },
+      },
+    )
+
+    const formData = client.post.mock.calls[0][1]
+    expect(formData.get('file')).toBe(file)
   })
 })

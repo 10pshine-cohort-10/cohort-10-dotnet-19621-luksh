@@ -1,4 +1,3 @@
-
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import client, { TOKEN_KEY, tokenStorage } from '../api/client'
 
@@ -38,7 +37,6 @@ export function AuthProvider({ children }) {
   }, [])
 
   useEffect(() => {
-    // Synchronize this tab when another tab changes authentication.
     const handleStorage = (event) => {
       if (event.key === null || event.key === TOKEN_KEY || event.key === USER_KEY) {
         updateSession(readStoredSession())
@@ -80,6 +78,7 @@ export function AuthProvider({ children }) {
   const value = useMemo(
     () => ({
       user: session.user,
+      sessionToken: session.token,
       sessionVersion,
       isAuthenticated: Boolean(session.user && session.token),
       isAdmin: session.user?.role === 'Admin',

@@ -487,3 +487,5 @@ appsettings.Development.json
 .sonarqube/
 .scannerwork/
 frontend/coverage/
+*.backup.*
+*.bak

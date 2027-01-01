@@ -1,4 +1,5 @@
 
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using TaskManagement.Api.Data;
 using TaskManagement.Api.Dtos;
@@ -224,6 +225,232 @@ public class TaskService : ITaskService
 
         _logger.LogInformation("Task {TaskId} deleted by user {UserId}", id, userId);
         return true;
+    }
+
+    public async Task<TaskImportResult> ImportAsync(
+        IReadOnlyList<TaskImportRow> rows,
+        int userId)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+
+        var result = new TaskImportResult();
+
+        if (rows.Count > TaskCsv.MaxRows)
+        {
+            result.Errors.Add(new TaskImportError
+            {
+                Row = 0,
+                Message = $"Maximum {TaskCsv.MaxRows} rows are allowed."
+            });
+
+            return result;
+        }
+
+        var categories = await _context.Categories
+            .AsNoTracking()
+            .ToListAsync();
+
+        var importedTasks = new List<TaskItem>();
+
+        foreach (var row in rows)
+        {
+            if (TryCreateImportedTask(row, categories, userId, out var task, out var error))
+            {
+                importedTasks.Add(task!);
+            }
+            else
+            {
+                result.Errors.Add(new TaskImportError
+                {
+                    Row = row.RowNumber,
+                    Message = error!
+                });
+            }
+        }
+
+        if (importedTasks.Count > 0)
+        {
+            _context.Tasks.AddRange(importedTasks);
+            await _context.SaveChangesAsync();
+        }
+
+        result.Imported = importedTasks.Count;
+
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            _logger.LogInformation(
+                "User {UserId} imported {ImportedCount} tasks with {RejectedCount} rejected rows",
+                userId,
+                result.Imported,
+                result.Errors.Count);
+        }
+
+        return result;
+    }
+
+    private static bool TryCreateImportedTask(
+        TaskImportRow row,
+        IReadOnlyList<Category> categories,
+        int userId,
+        out TaskItem? task,
+        out string? error)
+    {
+        task = null;
+        error = ValidateTextFields(row);
+
+        if (error is not null)
+        {
+            return false;
+        }
+
+        error = ValidateStatus(row.Status, out var status);
+        if (error is not null)
+        {
+            return false;
+        }
+
+        error = ValidatePriority(row.Priority, out var priority);
+        if (error is not null)
+        {
+            return false;
+        }
+
+        error = ValidateDueDate(row.DueDate, out var dueDate);
+        if (error is not null)
+        {
+            return false;
+        }
+
+        error = ValidateCategory(row.Category, categories, out var categoryId);
+        if (error is not null)
+        {
+            return false;
+        }
+
+        task = new TaskItem
+        {
+            Title = row.Title.Trim(),
+            Description = row.Description?.Trim(),
+            Status = status,
+            Priority = priority,
+            DueDate = dueDate,
+            CategoryId = categoryId,
+            AssignedToUserId = userId
+        };
+
+        return true;
+    }
+
+    private static string? ValidateTextFields(TaskImportRow row)
+    {
+        if (string.IsNullOrWhiteSpace(row.Title))
+        {
+            return "Title is required.";
+        }
+
+        if (row.Title.Length > 200)
+        {
+            return "Title cannot exceed 200 characters.";
+        }
+
+        if (row.Description?.Length > 2000)
+        {
+            return "Description cannot exceed 2000 characters.";
+        }
+
+        return null;
+    }
+
+    private static string? ValidateStatus(
+        string? value,
+        out TaskItemStatus status)
+    {
+        status = TaskItemStatus.Pending;
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        if (!Enum.TryParse(value, true, out status) ||
+            !Enum.IsDefined(status))
+        {
+            return "Invalid status.";
+        }
+
+        return null;
+    }
+
+    private static string? ValidatePriority(
+        string? value,
+        out TaskPriority priority)
+    {
+        priority = TaskPriority.Medium;
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        if (!Enum.TryParse(value, true, out priority) ||
+            !Enum.IsDefined(priority))
+        {
+            return "Invalid priority.";
+        }
+
+        return null;
+    }
+
+    private static string? ValidateDueDate(
+        string? value,
+        out DateTime? dueDate)
+    {
+        dueDate = null;
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        if (!DateTime.TryParseExact(
+            value,
+            "yyyy-MM-dd",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.None,
+            out var parsedDate))
+        {
+            return "DueDate must use yyyy-MM-dd format.";
+        }
+
+        dueDate = parsedDate;
+        return null;
+    }
+
+    private static string? ValidateCategory(
+        string? value,
+        IReadOnlyList<Category> categories,
+        out int? categoryId)
+    {
+        categoryId = null;
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var category = categories.FirstOrDefault(c =>
+            string.Equals(
+                c.Name,
+                value.Trim(),
+                StringComparison.OrdinalIgnoreCase));
+
+        if (category is null)
+        {
+            return $"Category '{value}' does not exist.";
+        }
+
+        categoryId = category.Id;
+        return null;
     }
 
     public async Task<DashboardResponse> GetDashboardAsync(int userId, bool isPrivileged)
