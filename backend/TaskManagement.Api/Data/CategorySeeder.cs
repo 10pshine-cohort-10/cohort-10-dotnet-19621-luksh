@@ -14,6 +14,11 @@ public static class CategorySeeder
         var context = services.GetRequiredService<AppDbContext>();
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("CategorySeeder");
 
+        // The admin seed runs on the same context. If its save failed (for example because
+        // another instance created the admin first), the failed entity is still tracked and
+        // would be saved again together with the categories. Start from a clean tracker.
+        context.ChangeTracker.Clear();
+
         if (await context.Categories.AnyAsync())
         {
             return;

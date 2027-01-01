@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { TaskVersionContext } from '../realtime/TaskVersionContext'
 import { getErrorMessage } from './errors'
 
@@ -15,17 +15,30 @@ export function useApi(fetcher, key) {
   const [result, setResult] = useState({ request: null, data: null, error: '' })
   const taskVersion = useContext(TaskVersionContext)
   const seenVersionRef = useRef(taskVersion)
+  const startedRef = useRef(0)
+  const appliedRef = useRef(0)
   const live = isLiveKey(key)
+
+  // Every fetch gets a number when it starts. A result is applied only when no fetch that
+  // started later has already been applied, so an older response never replaces newer data,
+  // whichever of the initial load and a live refresh finishes first.
+  const commit = useCallback((sequence, next) => {
+    if (sequence > appliedRef.current) {
+      appliedRef.current = sequence
+      setResult(next)
+    }
+  }, [])
 
   useEffect(() => {
     let ignore = false
+    const sequence = ++startedRef.current
 
     fetcher()
       .then((data) => {
-        if (!ignore) setResult({ request, data, error: '' })
+        if (!ignore) commit(sequence, { request, data, error: '' })
       })
       .catch((error) => {
-        if (!ignore) setResult({ request, data: null, error: getErrorMessage(error) })
+        if (!ignore) commit(sequence, { request, data: null, error: getErrorMessage(error) })
       })
 
     return () => {
@@ -43,15 +56,18 @@ export function useApi(fetcher, key) {
 
     seenVersionRef.current = taskVersion
     let ignore = false
+    const sequence = ++startedRef.current
 
     fetcher()
       .then((data) => {
-        if (!ignore) {
-          setResult((current) => (current.request === request ? { request, data, error: '' } : current))
-        }
+        if (!ignore) commit(sequence, { request, data, error: '' })
       })
-      .catch(() => {
-        // Keep showing the data that is already on screen when a background refresh fails.
+      .catch((error) => {
+        // A task that no longer exists must disappear from the screen. Any other failure
+        // (for example a network problem) keeps the data that is already shown.
+        if (!ignore && error?.response?.status === 404) {
+          commit(sequence, { request, data: null, error: getErrorMessage(error) })
+        }
       })
 
     return () => {

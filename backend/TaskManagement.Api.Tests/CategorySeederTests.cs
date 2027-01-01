@@ -70,4 +70,19 @@ public class CategorySeederTests : IDisposable
 
         Assert.Equal(3, await _context.Categories.CountAsync());
     }
+
+    [Fact]
+    public async Task SeedDefaults_IgnoresEntitiesLeftTrackedByAnEarlierFailedSave()
+    {
+        // Unsaved entities like these would make the next save fail or write stray rows.
+        _context.Categories.Add(new Category { Name = "Stale" });
+        _context.Categories.Add(new Category { Name = "Stale" });
+        using var services = CreateServices();
+
+        await CategorySeeder.SeedDefaultsAsync(services);
+
+        var names = await _context.Categories.Select(c => c.Name).ToListAsync();
+        Assert.Equal(3, names.Count);
+        Assert.DoesNotContain("Stale", names);
+    }
 }

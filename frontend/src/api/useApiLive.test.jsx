@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TaskVersionContext } from '../realtime/TaskVersionContext'
 import { useApi } from './useApi'
 
 function Probe({ fetcher, name }) {
-  const { data, loading } = useApi(fetcher, name)
-  return <div>{loading ? 'loading' : `data: ${data}`}</div>
+  const { data, error, loading } = useApi(fetcher, name)
+
+  if (loading) {
+    return <div>loading</div>
+  }
+
+  return <div>{error ? `error: ${error}` : `data: ${data}`}</div>
 }
 
 const tree = (version, fetcher, name) => (
@@ -14,6 +19,17 @@ const tree = (version, fetcher, name) => (
     <Probe fetcher={fetcher} name={name} />
   </TaskVersionContext.Provider>
 )
+
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+
+  return { promise, resolve, reject }
+}
 
 afterEach(() => cleanup())
 
@@ -64,5 +80,55 @@ describe('useApi live refresh', () => {
     await new Promise((resolve) => setTimeout(resolve, 30))
 
     expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the newer data when a refresh finishes before the first load', async () => {
+    const initial = deferred()
+    const refresh = deferred()
+    const fetcher = vi.fn().mockReturnValueOnce(initial.promise).mockReturnValueOnce(refresh.promise)
+    const { rerender } = render(tree(0, fetcher, 'dashboard'))
+
+    rerender(tree(1, fetcher, 'dashboard'))
+    await act(async () => {
+      refresh.resolve('new')
+    })
+    expect(await screen.findByText('data: new')).toBeTruthy()
+
+    await act(async () => {
+      initial.resolve('old')
+    })
+
+    expect(screen.getByText('data: new')).toBeTruthy()
+  })
+
+  it('still shows the first load when the refresh that overtook it failed', async () => {
+    const initial = deferred()
+    const refresh = deferred()
+    const fetcher = vi.fn().mockReturnValueOnce(initial.promise).mockReturnValueOnce(refresh.promise)
+    const { rerender } = render(tree(0, fetcher, 'dashboard'))
+
+    rerender(tree(1, fetcher, 'dashboard'))
+    await act(async () => {
+      refresh.reject(new Error('offline'))
+    })
+    await act(async () => {
+      initial.resolve('old')
+    })
+
+    expect(await screen.findByText('data: old')).toBeTruthy()
+  })
+
+  it('removes the data when a refresh reports that the task is gone', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce('a')
+      .mockRejectedValueOnce({ response: { status: 404, data: {} } })
+    const { rerender } = render(tree(0, fetcher, 'task:5:0'))
+    await screen.findByText('data: a')
+
+    rerender(tree(1, fetcher, 'task:5:0'))
+
+    expect(await screen.findByText(/Not found/)).toBeTruthy()
+    expect(screen.queryByText('data: a')).toBeNull()
   })
 })

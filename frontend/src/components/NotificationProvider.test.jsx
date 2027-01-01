@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -85,6 +85,34 @@ describe('notifications', () => {
     fireEvent.click(screen.getByText('ok'))
 
     expect(screen.queryByText('Saved.')).toBeNull()
+  })
+
+  it('gives every message its own four seconds', () => {
+    vi.useFakeTimers()
+
+    try {
+      render(
+        <NotificationProvider>
+          <Trigger />
+        </NotificationProvider>,
+      )
+
+      fireEvent.click(screen.getByText('ok'))
+      act(() => {
+        vi.advanceTimersByTime(3000)
+      })
+
+      // The second message replaces the first one while the first timer is still running.
+      fireEvent.click(screen.getByText('bad'))
+      act(() => {
+        vi.advanceTimersByTime(2000)
+      })
+
+      // Five seconds after the first message, but only two seconds after the second one.
+      expect(screen.getByText('Failed.')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('confirms a created task', async () => {

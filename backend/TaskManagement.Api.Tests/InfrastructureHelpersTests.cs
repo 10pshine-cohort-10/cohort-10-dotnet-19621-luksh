@@ -52,6 +52,13 @@ public class HubAuthenticationTests
 
         Assert.Null(context.Token);
     }
+
+    [Fact]
+    public async Task ReadTokenFromQuery_RejectsAMissingContext()
+    {
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => HubAuthentication.ReadTokenFromQuery(null!));
+    }
 }
 
 public class ForwardedHeadersSetupTests
@@ -66,5 +73,15 @@ public class ForwardedHeadersSetupTests
 
         Assert.Equal(before + 1, options.KnownProxies.Count);
         Assert.Contains(IPAddress.Parse("10.0.0.1"), options.KnownProxies);
+    }
+
+    [Fact]
+    public void AddKnownProxies_RejectsMissingArguments()
+    {
+        Assert.Throws<ArgumentNullException>(
+            () => ForwardedHeadersSetup.AddKnownProxies(null!, ["10.0.0.1"]));
+
+        Assert.Throws<ArgumentNullException>(
+            () => ForwardedHeadersSetup.AddKnownProxies(new ForwardedHeadersOptions(), null!));
     }
 }
